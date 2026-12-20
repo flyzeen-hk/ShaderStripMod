@@ -26,6 +26,7 @@ namespace ShaderStripMod
         private CameraController pinnedCameraController;
         private Hook cameraPinUpdateHook;
         private string cameraPinMessage="";
+        private bool transparentPngCaptureInProgress { get; set; }
         private static bool IsCameraFollowing(CameraController controller)
         {return controller!=null&&(controller.mode==CameraController.CameraMode.FOLLOWING||controller.mode==CameraController.CameraMode.LOCKED);}
         private CameraController GetPinnableCamera()
@@ -78,7 +79,14 @@ namespace ShaderStripMod
         }
         private void UpdateCameraPin(){if(ValidateCameraPin())cameraPin.Enforce();}
         private void OnPinnedCameraPreCull(Camera camera)
-        {if(cameraPin.Active&&pinnedCameraController!=null&&camera==pinnedCameraController.cam&&ValidateCameraPin())cameraPin.Enforce();}
+        {
+            if(transparentPngCaptureInProgress)
+            {
+                if(cameraPin.Active&&pinnedCameraController!=null&&camera==pinnedCameraController.cam)cameraPin.Enforce();
+                return;
+            }
+            if(cameraPin.Active&&pinnedCameraController!=null&&camera==pinnedCameraController.cam&&ValidateCameraPin())cameraPin.Enforce();
+        }
         private void ReleaseCameraPin(string message="")
         {cameraPin.Release();pinnedCameraController=null;cameraPinMessage=message;}
         private void DisposeCameraPin()

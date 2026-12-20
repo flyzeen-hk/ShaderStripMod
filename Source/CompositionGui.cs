@@ -13,6 +13,17 @@ namespace ShaderStripMod
         private float compositionContentHeight = 1750f;
         private bool confirmResetComposition;
 
+        partial void OnMenuMediaFileChanged(string fileName)
+        {
+            if (string.IsNullOrEmpty(fileName))
+            {
+                compositionMediaSizeCache.Clear();
+                return;
+            }
+
+            compositionMediaSizeCache.Remove(fileName);
+        }
+
         private void CompositionLabel(ref float y, float width, string text)
         {
             text = UiText(text);
@@ -68,6 +79,10 @@ namespace ShaderStripMod
             bool enabled = DrawWrappedToggle(ref y, width, compositionEnabled, "Enable media collage");
             bool isolation = DrawWrappedToggle(ref y, width, gameplayIsolationEnabled, HotkeyText("Gameplay isolation{keySuffix}", HotkeyActions.ToggleGameplayIsolation));
             CompositionLabel(ref y, width, HotkeyText("Camera pin{keySuffix} stays available. The collage pauses during scene transitions and resumes in the next room.", HotkeyActions.ToggleCameraPin));
+            CompositionLabel(ref y, width, "All menu media volume");
+            float masterVolume = GUI.HorizontalSlider(new Rect(0f, y, Mathf.Max(60f, width - 70f), 24f), menuMediaMasterVolume, 0f, 1f);
+            UiLabel(new Rect(width - 64f, y, 64f, 24f), Mathf.RoundToInt(masterVolume * 100f) + "%");
+            y += 32f;
 
             UiSectionLabel(ref y, width, "Layout");
             string layout = compositionProfile.Layout;
@@ -273,6 +288,13 @@ namespace ShaderStripMod
                 SetCompositionEnabled(enabled);
             }
 
+            if (Mathf.Abs(masterVolume - menuMediaMasterVolume) > 0.005f)
+            {
+                menuMediaMasterVolume = MediaAudioPolicy.ClampVolume(masterVolume, MediaAudioPolicy.DefaultMasterVolume);
+                SaveExportSettings();
+                UpdateComposition();
+            }
+
             if (chosenLayout != null && chosenLayout != compositionProfile.Layout)
             {
                 SetCompositionLayout(chosenLayout);
@@ -445,9 +467,13 @@ namespace ShaderStripMod
                 }
 
                 SetCompositionPanelFile(index, name);
-                compositionMessage = "Panel " + (index + 1) + " selected: " + name;
+                if (string.Equals(compositionProfile.Panels[index].File, name, StringComparison.Ordinal) &&
+                    (compositionPanelSurfaces[index] == null || !compositionPanelSurfaces[index].Failed))
+                {
+                    compositionMessage = "Panel " + (index + 1) + " selected: " + name;
+                }
+
                 SaveExportSettings();
-                UpdateComposition();
             }
             catch (Exception ex)
             {

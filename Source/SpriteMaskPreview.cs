@@ -88,6 +88,7 @@ namespace ShaderStripMod
         { foreach(var renderer in original.Keys) if(alive(renderer)) write(renderer,true); }
         internal void ReleaseAll(Func<T,bool> alive,Action<T,bool> write)
         { foreach(var pair in original) if(alive(pair.Key)) write(pair.Key,pair.Value);original.Clear(); }
+        internal bool Contains(T renderer) { return renderer!=null && original.ContainsKey(renderer); }
     }
 }
 

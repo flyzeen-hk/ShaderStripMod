@@ -61,7 +61,13 @@ namespace ShaderStripMod
 
         private PreserveScanStatus GetPreserveScanStatus()
         {
-            return PreserveLimitPolicy.Evaluate(gameplayIsolationEnabled, GetTotalPreserveRuleCount(), CaptureRulesSuspended, preserveRunStats);
+            int effectiveRuleCount = GetTotalPreserveRuleCount();
+            if (semanticCaptureFlags.HasSceneRendererTargets && effectiveRuleCount == 0)
+            {
+                effectiveRuleCount = 1;
+            }
+
+            return PreserveLimitPolicy.Evaluate(gameplayIsolationEnabled, effectiveRuleCount, CaptureRulesSuspended, preserveRunStats);
         }
 
         private string BuildPreserveScanStatusText()

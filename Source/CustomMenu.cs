@@ -97,6 +97,8 @@ namespace ShaderStripMod
             if(menuPlayback!=null||menuPlaybackName!=null||menuBackgroundMaterial!=null)ReleaseMenuPlayback();
             ReleaseCustomMenuLogo();ReleaseCustomMenuTextStyle();
         }
+        partial void OnMenuMediaFileChanged(string fileName);
+
         private string ImportMenuMedia(bool logo, bool compositionOnly = false)
         {
             string filter = compositionOnly
@@ -118,6 +120,7 @@ namespace ShaderStripMod
                 while(File.Exists(destination)){name=stem+" ("+n+++")"+ext;destination=MenuMediaPolicy.Resolve(menuMediaDirectory,name);}
                 File.Copy(chosen,destination,false);
             }
+            OnMenuMediaFileChanged(name);
             menuMediaFilesDirty=true;return name;
         }
         private void ChooseCustomMenuMedia(bool logo)
@@ -146,6 +149,7 @@ namespace ShaderStripMod
                 if(customMenuFile==name){customMenuFile="";ReleaseMenuPlayback();}
                 if(customMenuLogoFile==name){customMenuLogoFile="";ReleaseCustomMenuLogo();}
                 ClearCompositionPanelFile(name);
+                OnMenuMediaFileChanged(name);
                 menuMediaFilesDirty=true;
                 SaveExportSettings();customMenuMessage="Menu media removed (recoverable copy saved).";
             }

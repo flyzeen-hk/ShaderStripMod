@@ -316,6 +316,11 @@ namespace ShaderStripMod
             bool titleScene=MenuMediaPolicy.IsTitleScene(GetActiveSceneName());
             bool menuActive=menuDesignEnabled&&titleScene;
             bool gameplayActive=gameplayIsolationEnabled&&!titleScene;
+            if (gameplayActive && compositionEnabled && compositionActive)
+            {
+                HideImageBackground();
+                return;
+            }
             if ((menuActive||gameplayActive) && visible) EnforceBackgroundCameraFrame(camera);
             Texture drawTexture=null;Material drawMaterial=null;string layout=backgroundImageLayout;
             // The legacy gameplay image remains a menu backdrop only while menu design is enabled.
@@ -357,7 +362,7 @@ namespace ShaderStripMod
             }
             imageDrawBuffer.Clear();
             imageDrawBuffer.SetViewport(new Rect(0, 0, surfaceWidth, surfaceHeight));
-            imageDrawBuffer.ClearRenderTarget(false, true, stripBackground);
+            imageDrawBuffer.ClearRenderTarget(false, true, menuActive ? Color.black : stripBackground);
             // Clip-space quad is independent of player position, camera motion and scene layers.
             imageDrawBuffer.SetViewProjectionMatrices(Matrix4x4.identity, Matrix4x4.identity);
             imageDrawBuffer.DrawMesh(imageMesh, Matrix4x4.identity, drawMaterial);
@@ -367,11 +372,18 @@ namespace ShaderStripMod
 
         private void OnImageBackgroundCameraPreCull(Camera camera)
         {
+            if (transparentPngCaptureInProgress)
+            {
+                spriteMaskVisibility.Reassert(r => r!=null,(r,value) => r.forceRenderingOff=value);
+                ReassertBlurVignetteSuppression();
+                return;
+            }
             if (!gameplayIsolationEnabled && !menuDesignEnabled) return;
             EnforceMenuCameraFrame(camera);
             ReassertGameplayCameraBeforeCull(camera);
             ReassertMenuCameraBeforeCull(camera);
             spriteMaskVisibility.Reassert(r => r!=null,(r,value) => r.forceRenderingOff=value);
+            ReassertBlurVignetteSuppression();
             if (compositionActive)
             {
                 // The collage needs the same full-screen green camera, but not the legacy backdrop buffer.

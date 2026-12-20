@@ -29,6 +29,8 @@ namespace ShaderStripMod
 
                 if (!mod.UpdateHotkeyCapture())
                 {
+                    bool textInputBlocksToggle = mod.browserTextInputFocused &&
+                        HotkeyKeyPolicy.IsTextEditingKey(mod.GetHotkeyKeyName(HotkeyActions.ToggleBrowser));
                     ModHotkeyAction hotkey = ModHotkeyPolicy.Resolve(
                         mod.textureBrowserVisible,
                         Input.GetKeyDown(KeyCode.Escape),
@@ -36,7 +38,9 @@ namespace ShaderStripMod
                         mod.IsHotkeyDown(HotkeyActions.ToggleCameraPin),
                         mod.IsHotkeyDown(HotkeyActions.DumpLoadedAssets),
                         mod.IsHotkeyDown(HotkeyActions.ReloadPreserveList),
-                        mod.IsHotkeyDown(HotkeyActions.ToggleGameplayIsolation));
+                        mod.IsHotkeyDown(HotkeyActions.ToggleGameplayIsolation),
+                        textInputBlocksToggle,
+                        mod.IsHotkeyDown(HotkeyActions.CaptureTransparentPng));
                     switch (hotkey)
                     {
                         case ModHotkeyAction.CloseBrowser:
@@ -56,6 +60,9 @@ namespace ShaderStripMod
                             return;
                         case ModHotkeyAction.ToggleGameplayIsolation:
                             mod.ToggleGameplayVisuals();
+                            return;
+                        case ModHotkeyAction.CaptureTransparentPng:
+                            mod.RequestTransparentPngCapture();
                             return;
                     }
                 }
@@ -134,6 +141,7 @@ namespace ShaderStripMod
                     mod.UpdateCameraPin();
                     mod.UpdateComposition();
                     mod.UpdateImageBackground();
+                    mod.ProcessPendingTransparentPngCapture();
                 }
             }
         }

@@ -13,6 +13,8 @@ namespace ShaderStripMod
         private string hotkeyProfileMessage = "";
         private int hotkeyCaptureEscapeFrame = -1;
         private KeyCode[] hotkeyCaptureKeys;
+        private string moddingApiConsoleHotkey = "";
+        private float nextModdingApiHotkeyCheckTime;
 
         private string GetHotkeyProfilePath()
         {
@@ -24,12 +26,32 @@ namespace ShaderStripMod
         private void LoadHotkeyProfile()
         {
             hotkeyProfile = HotkeyProfile.CreateDefault();
+            RefreshModdingApiConsoleHotkey(true);
             try
             {
                 string path = GetHotkeyProfilePath();
                 if (File.Exists(path))
                 {
-                    hotkeyProfile = HotkeyProfileCodec.Parse(File.ReadAllText(path, Encoding.UTF8));
+                    bool migrated;
+                    bool unboundLegacyDumpF10;
+                    hotkeyProfile = HotkeyProfileCodec.Parse(File.ReadAllText(path, Encoding.UTF8), out migrated, out unboundLegacyDumpF10);
+                    if (migrated)
+                    {
+                        try
+                        {
+                            string backupPath = GetUniqueFilePath(path + ".bak_v1_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"));
+                            File.Copy(path, backupPath);
+                        }
+                        catch
+                        {
+                        }
+
+                        AtomicTextFile.Write(path, HotkeyProfileCodec.Serialize(hotkeyProfile));
+                        if (unboundLegacyDumpF10)
+                        {
+                            Log("ShaderStripMod migrated v1 hotkeys to v2: unbound legacy F10 from dumpLoadedAssets to avoid conflicting with the Modding API console.");
+                        }
+                    }
                 }
             }
             catch (Exception ex)
@@ -37,6 +59,43 @@ namespace ShaderStripMod
                 Log("ShaderStripMod hotkeys load failed: " + ex.Message);
                 hotkeyProfile = HotkeyProfile.CreateDefault();
             }
+        }
+
+        private void RefreshModdingApiConsoleHotkey(bool force = false)
+        {
+            if (!force && Time.unscaledTime < nextModdingApiHotkeyCheckTime) return;
+            nextModdingApiHotkeyCheckTime = Time.unscaledTime + 2f;
+            try
+            {
+                string configDir = Application.persistentDataPath;
+                if (string.IsNullOrEmpty(configDir))
+                {
+                    moddingApiConsoleHotkey = "";
+                    return;
+                }
+
+                string globalSettingsPath = Path.Combine(configDir, "ModdingApi.GlobalSettings.json");
+                moddingApiConsoleHotkey = File.Exists(globalSettingsPath)
+                    ? ModdingApiHotkeyPolicy.ParseConsoleToggleHotkey(File.ReadAllText(globalSettingsPath, Encoding.UTF8))
+                    : "";
+            }
+            catch
+            {
+                moddingApiConsoleHotkey = "";
+            }
+        }
+
+        private string GetExternalHotkeyConflictWarning(string actionId)
+        {
+            string key = GetHotkeyKeyName(actionId);
+            if (!ModdingApiHotkeyPolicy.ConflictsWithExternalKey(key, moddingApiConsoleHotkey))
+            {
+                return "";
+            }
+
+            string displayKey = HotkeyKeyPolicy.GetDisplayName(moddingApiConsoleHotkey);
+            return UiText("Note: conflicts with Modding API Console hotkey ({key}).")
+                .Replace("{key}", displayKey.Length > 0 ? displayKey : moddingApiConsoleHotkey);
         }
 
         private bool SaveHotkeyProfile()
@@ -177,6 +236,13 @@ namespace ShaderStripMod
             if (action.Length == 0) return;
             CancelHotkeyCapture();
             string fallback = HotkeyActions.GetDefaultKey(action);
+            if (fallback.Length == 0)
+            {
+                hotkeyProfile.SetBinding(action, "");
+                if (SaveHotkeyProfile()) hotkeyProfileMessage = "Hotkey reset to default.";
+                return;
+            }
+
             string error;
             if (HotkeyValidation.TryAssign(hotkeyProfile, action, fallback, out error))
             {

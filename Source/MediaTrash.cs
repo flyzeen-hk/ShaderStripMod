@@ -304,6 +304,7 @@ namespace ShaderStripMod
                 string target = MediaTrashPolicy.GetUniqueFilePath(menuMediaDirectory, name, File.Exists);
                 File.Move(path, target);
                 MenuTrashDirty = true;
+                OnMenuMediaFileChanged(Path.GetFileName(target));
                 menuMediaFilesDirty = true;
                 RefreshMenuTrashFiles();
                 RefreshMenuMediaFiles();

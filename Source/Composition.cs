@@ -20,6 +20,7 @@ namespace ShaderStripMod
         private readonly Material[] compositionPanelMaterials = new Material[CompositionPolicy.MaxMediaPanels];
         private readonly MediaSurface[] compositionPanelSurfaces = new MediaSurface[CompositionPolicy.MaxMediaPanels];
         private readonly string[] compositionPanelLoaded = new string[CompositionPolicy.MaxMediaPanels];
+        private readonly string[] compositionLastReportedErrors = new string[CompositionPolicy.MaxMediaPanels];
         private readonly bool[] compositionPanelDrawable = new bool[CompositionPolicy.MaxMediaPanels];
         private readonly float[] compositionPanelTextureAspect = new float[CompositionPolicy.MaxMediaPanels];
         private readonly float[] compositionPanelAspect = new float[CompositionPolicy.MaxMediaPanels];
@@ -233,7 +234,7 @@ namespace ShaderStripMod
                 }
 
                 CompositionPanelSettings settings = compositionProfile.Panels[i];
-                MediaAudioSettings audio = settings.GetAudioSettings();
+                MediaAudioSettings audio = settings.GetAudioSettings(menuMediaMasterVolume);
                 if (compositionPanelSurfaces[i] != null && compositionPanelSurfaces[i].AudioEnabled != audio.Enabled)
                 {
                     ReleaseCompositionMedia(i);
@@ -296,6 +297,7 @@ namespace ShaderStripMod
             {
                 if (i >= compositionCurrentMediaCount)
                 {
+                    compositionLastReportedErrors[i] = null;
                     compositionPanelDrawable[i] = false;
                     if (compositionPanelMaterials[i] != null && compositionPanelMaterials[i].mainTexture != null)
                     {
@@ -327,7 +329,16 @@ namespace ShaderStripMod
 
                 if (compositionPanelSurfaces[i] != null && compositionPanelSurfaces[i].Failed)
                 {
-                    compositionMessage = "Media layer " + (i + 1) + ": " + compositionPanelSurfaces[i].Message;
+                    string error = compositionPanelSurfaces[i].Message ?? "";
+                    if (!string.Equals(compositionLastReportedErrors[i], error, StringComparison.Ordinal))
+                    {
+                        compositionLastReportedErrors[i] = error;
+                        compositionMessage = "Media layer " + (i + 1) + ": " + error;
+                    }
+                }
+                else
+                {
+                    compositionLastReportedErrors[i] = null;
                 }
             }
         }
@@ -452,7 +463,7 @@ namespace ShaderStripMod
 
         private void OnCompositionCameraPreCull(Camera camera)
         {
-            if (!compositionActive || camera == null || camera != compositionBufferCamera || compositionBuffer == null)
+            if (transparentPngCaptureInProgress || !compositionActive || camera == null || camera != compositionBufferCamera || compositionBuffer == null)
             {
                 return;
             }
@@ -519,6 +530,7 @@ namespace ShaderStripMod
 
             ReleaseCompositionSurface(ref compositionPanelSurfaces[index]);
             compositionPanelLoaded[index] = null;
+            compositionLastReportedErrors[index] = null;
             compositionPanelDrawable[index] = false;
             if (compositionPanelMaterials[index] != null && compositionPanelMaterials[index].mainTexture != null)
             {

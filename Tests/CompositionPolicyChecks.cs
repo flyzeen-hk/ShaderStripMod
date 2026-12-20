@@ -286,6 +286,13 @@ namespace ShaderStripMod
             Check(MediaAudioPolicy.EffectiveVolume(true, 0.5f, false, 0.5f) > 0.24f &&
                   MediaAudioPolicy.EffectiveVolume(false, 1f, false, 1f) == 0f &&
                   MediaAudioPolicy.EffectiveVolume(true, 1f, true, 1f) == 0f, "Panel audio follows enable, mute and volume rules");
+            CompositionPanelSettings audioPanel = new CompositionPanelSettings { SoundEnabled = true, Volume = 0.8f, Muted = false };
+            MediaAudioSettings defaultMaster = audioPanel.GetAudioSettings();
+            MediaAudioSettings scaledMaster = audioPanel.GetAudioSettings(0.5f);
+            MediaAudioSettings clampedMaster = audioPanel.GetAudioSettings(3f);
+            Check(Math.Abs(defaultMaster.MasterVolume - MediaAudioPolicy.DefaultMasterVolume) < 0.0001f &&
+                  Math.Abs(scaledMaster.MasterVolume - 0.5f) < 0.0001f &&
+                  Math.Abs(clampedMaster.MasterVolume - 1f) < 0.0001f, "Panel audio settings apply and clamp master volume");
         }
     }
 }

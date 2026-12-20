@@ -157,6 +157,8 @@ namespace ShaderStripMod
             try { mesh.vertices=positions;mesh.uv=uv;mesh.colors=colors;mesh.triangles=indices;mesh.RecalculateNormals();mesh.RecalculateBounds();return mesh; }
             catch { Object.Destroy(mesh); throw; }
         }
+        private MaterialPropertyBlock spriteMaskPropertyBlock;
+
         private bool TryDrawSpriteMask(CommandBuffer buffer, Renderer renderer, out int drawn)
         {
             drawn=0; var rule=GetSpriteMask(renderer);
@@ -173,7 +175,10 @@ namespace ShaderStripMod
                     if (cache!=null && cache.Mesh!=null) Object.Destroy(cache.Mesh);
                     cache=new MaskDrawCache { Mesh=mesh,Rule=rule,Fingerprint=source.Fingerprint,ColorFingerprint=source.ColorFingerprint }; spriteMaskDrawCache[renderer]=cache;
                 }
-                var block=new MaterialPropertyBlock(); renderer.GetPropertyBlock(block);
+                if (spriteMaskPropertyBlock==null) spriteMaskPropertyBlock=new MaterialPropertyBlock();
+                spriteMaskPropertyBlock.Clear();
+                MaterialPropertyBlock block=spriteMaskPropertyBlock;
+                renderer.GetPropertyBlock(block);
                 Matrix4x4 matrix=renderer.localToWorldMatrix;
                 var spriteRenderer=renderer as SpriteRenderer;
                 if (spriteRenderer!=null)

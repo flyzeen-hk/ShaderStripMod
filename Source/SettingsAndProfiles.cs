@@ -121,6 +121,12 @@ namespace ShaderStripMod
             bool configuredColorOverridesEnabled = false;
             bool configuredTextureReplacementsEnabled = false;
             bool configuredStaticDisplayEnabled = false;
+            bool configuredSemanticShowEnemies = false;
+            bool configuredSemanticShowNpcs = false;
+            bool configuredSemanticShowTerrain = false;
+            bool configuredSemanticShowHud = false;
+            bool configuredSemanticHideBlurVignette = false;
+            bool configuredTransparentPngIncludeHud = false;
             bool configuredRendererPathCache = true;
             bool configuredPreserveMatchCache = true;
             bool configuredProjectileCandidateCache = true;
@@ -367,6 +373,30 @@ namespace ShaderStripMod
                         {
                             configuredMaxProjectileParticleRenderers = ClampProjectilePerformanceInt(ParseSettingsInt(line.Substring(separator + 1), configuredMaxProjectileParticleRenderers));
                         }
+                        else if (string.Equals(key, "semanticShowEnemies", System.StringComparison.OrdinalIgnoreCase))
+                        {
+                            configuredSemanticShowEnemies = ParseSettingsBool(line.Substring(separator + 1), configuredSemanticShowEnemies);
+                        }
+                        else if (string.Equals(key, "semanticShowNpcs", System.StringComparison.OrdinalIgnoreCase))
+                        {
+                            configuredSemanticShowNpcs = ParseSettingsBool(line.Substring(separator + 1), configuredSemanticShowNpcs);
+                        }
+                        else if (string.Equals(key, "semanticShowTerrain", System.StringComparison.OrdinalIgnoreCase))
+                        {
+                            configuredSemanticShowTerrain = ParseSettingsBool(line.Substring(separator + 1), configuredSemanticShowTerrain);
+                        }
+                        else if (string.Equals(key, "semanticShowHud", System.StringComparison.OrdinalIgnoreCase))
+                        {
+                            configuredSemanticShowHud = ParseSettingsBool(line.Substring(separator + 1), configuredSemanticShowHud);
+                        }
+                        else if (string.Equals(key, "semanticHideBlurVignette", System.StringComparison.OrdinalIgnoreCase))
+                        {
+                            configuredSemanticHideBlurVignette = ParseSettingsBool(line.Substring(separator + 1), configuredSemanticHideBlurVignette);
+                        }
+                        else if (string.Equals(key, "transparentPngIncludeHud", System.StringComparison.OrdinalIgnoreCase))
+                        {
+                            configuredTransparentPngIncludeHud = ParseSettingsBool(line.Substring(separator + 1), configuredTransparentPngIncludeHud);
+                        }
                     }
                 }
             }
@@ -424,6 +454,15 @@ namespace ShaderStripMod
             colorOverridesEnabled = configuredColorOverridesEnabled;
             textureReplacementsEnabled = configuredTextureReplacementsEnabled;
             staticDisplayEnabled = configuredStaticDisplayEnabled;
+            semanticCaptureFlags = new SemanticCaptureFlags
+            {
+                ShowEnemiesAndBosses = configuredSemanticShowEnemies,
+                ShowNpcs = configuredSemanticShowNpcs,
+                ShowTerrain = configuredSemanticShowTerrain,
+                ShowHud = configuredSemanticShowHud,
+                HideBlurAndVignette = configuredSemanticHideBlurVignette
+            };
+            transparentPngIncludeHud = configuredTransparentPngIncludeHud;
             bool migratedProjectileCustom = !hasPerformanceProfile && hasProjectilePerformance && string.Equals(configuredProjectilePerformance, ProjectilePerformanceCustom, System.StringComparison.OrdinalIgnoreCase);
             performanceProfile = hasPerformanceProfile ? NormalizePerformanceProfile(configuredPerformanceProfile) : (migratedProjectileCustom ? PerformanceProfileCustom : PerformanceProfileBalanced);
             if (string.Equals(performanceProfile, PerformanceProfileCustom, System.StringComparison.OrdinalIgnoreCase))
@@ -521,6 +560,12 @@ namespace ShaderStripMod
                 builder.AppendLine("# Custom title menu media lives in menu-media; gameplay background settings remain separate.");
                 builder.AppendLine("gameplayIsolationEnabled="+FormatSettingsBool(gameplayIsolationEnabled));
                 builder.AppendLine("menuDesignEnabled="+FormatSettingsBool(menuDesignEnabled));
+                builder.AppendLine("semanticShowEnemies="+FormatSettingsBool(semanticCaptureFlags.ShowEnemiesAndBosses));
+                builder.AppendLine("semanticShowNpcs="+FormatSettingsBool(semanticCaptureFlags.ShowNpcs));
+                builder.AppendLine("semanticShowTerrain="+FormatSettingsBool(semanticCaptureFlags.ShowTerrain));
+                builder.AppendLine("semanticShowHud="+FormatSettingsBool(semanticCaptureFlags.ShowHud));
+                builder.AppendLine("semanticHideBlurVignette="+FormatSettingsBool(semanticCaptureFlags.HideBlurAndVignette));
+                builder.AppendLine("transparentPngIncludeHud="+FormatSettingsBool(transparentPngIncludeHud));
                 builder.AppendLine("# compositionEnabled draws the zero-gap media collage behind the hero. It requires gameplay isolation.");
                 builder.AppendLine("# Composition layout, placement, files and audio are stored in ShaderStripMod.composition.txt.");
                 builder.AppendLine("compositionEnabled="+FormatSettingsBool(compositionEnabled));

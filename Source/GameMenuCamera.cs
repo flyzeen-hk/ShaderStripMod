@@ -21,6 +21,12 @@ namespace ShaderStripMod
             if(canvas!=null && canvas.gameObject.layer>0 && canvas.gameObject.layer<=31) mask|=1<<canvas.gameObject.layer;
             return mask;
         }
+        private int GetGameHudLayerMask()
+        {
+            int mask=0;
+            AddLayerToMask("UI",ref mask);AddLayerToMask("HUD",ref mask);
+            return mask;
+        }
         private Camera GetGameplayWorldCamera(Camera[] cameras)
         {
             var menuCamera=GetGameMenuCamera();var main=Camera.main;
@@ -39,6 +45,11 @@ namespace ShaderStripMod
             var menuCamera=GetGameMenuCamera();
             if(camera==menuCamera) mask|=GetGameMenuLayerMask();
             else if(menuCamera==null) mask|=strippedMasks[camera]&GetGameMenuLayerMask();
+            if(semanticCaptureFlags.ShowHud && camera!=world)
+            {
+                int hudMask=GetGameHudLayerMask();
+                if(hudMask!=0) mask|=strippedMasks[camera]&hudMask;
+            }
             camera.cullingMask=mask;
             // The UI camera overlays the already rendered background and never clears its color.
             camera.clearFlags=camera==world ? CameraClearFlags.SolidColor : CameraClearFlags.Depth;

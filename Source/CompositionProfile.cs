@@ -27,12 +27,17 @@ namespace ShaderStripMod
 
         internal MediaAudioSettings GetAudioSettings()
         {
+            return GetAudioSettings(MediaAudioPolicy.DefaultMasterVolume);
+        }
+
+        internal MediaAudioSettings GetAudioSettings(float masterVolume)
+        {
             return new MediaAudioSettings
             {
                 Enabled = SoundEnabled,
                 Volume = Volume,
                 Muted = Muted,
-                MasterVolume = MediaAudioPolicy.DefaultMasterVolume
+                MasterVolume = MediaAudioPolicy.ClampVolume(masterVolume, MediaAudioPolicy.DefaultMasterVolume)
             };
         }
     }

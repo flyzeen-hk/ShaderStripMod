@@ -8,7 +8,8 @@ namespace ShaderStripMod
         ToggleCameraPin,
         DumpLoadedAssets,
         ReloadPreserveList,
-        ToggleGameplayIsolation
+        ToggleGameplayIsolation,
+        CaptureTransparentPng
     }
 
     internal static class ModHotkeyPolicy
@@ -22,12 +23,57 @@ namespace ShaderStripMod
             bool reloadPressed,
             bool isolationPressed)
         {
+            return Resolve(
+                browserVisible,
+                escapePressed,
+                browserTogglePressed,
+                cameraPinPressed,
+                dumpPressed,
+                reloadPressed,
+                isolationPressed,
+                false,
+                false);
+        }
+
+        internal static ModHotkeyAction Resolve(
+            bool browserVisible,
+            bool escapePressed,
+            bool browserTogglePressed,
+            bool cameraPinPressed,
+            bool dumpPressed,
+            bool reloadPressed,
+            bool isolationPressed,
+            bool textInputBlocksToggle)
+        {
+            return Resolve(
+                browserVisible,
+                escapePressed,
+                browserTogglePressed,
+                cameraPinPressed,
+                dumpPressed,
+                reloadPressed,
+                isolationPressed,
+                textInputBlocksToggle,
+                false);
+        }
+
+        internal static ModHotkeyAction Resolve(
+            bool browserVisible,
+            bool escapePressed,
+            bool browserTogglePressed,
+            bool cameraPinPressed,
+            bool dumpPressed,
+            bool reloadPressed,
+            bool isolationPressed,
+            bool textInputBlocksToggle,
+            bool captureTransparentPngPressed)
+        {
             if (browserVisible && escapePressed)
             {
                 return ModHotkeyAction.CloseBrowser;
             }
 
-            if (browserTogglePressed)
+            if (browserTogglePressed && !(browserVisible && textInputBlocksToggle))
             {
                 return ModHotkeyAction.ToggleBrowser;
             }
@@ -56,6 +102,11 @@ namespace ShaderStripMod
             if (isolationPressed)
             {
                 return ModHotkeyAction.ToggleGameplayIsolation;
+            }
+
+            if (captureTransparentPngPressed)
+            {
+                return ModHotkeyAction.CaptureTransparentPng;
             }
 
             return ModHotkeyAction.None;

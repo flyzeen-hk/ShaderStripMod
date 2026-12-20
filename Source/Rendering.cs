@@ -18,6 +18,7 @@ namespace ShaderStripMod
             {
                 heroLayer = -1;
                 visibleMask = 0;
+                ReleaseBlurAndVignetteSuppression();
                 if (menuDesignEnabled)
                 {
                     ApplyMenuBackground();
@@ -32,6 +33,7 @@ namespace ShaderStripMod
 
             if (!gameplayIsolationEnabled)
             {
+                ReleaseBlurAndVignetteSuppression();
                 RestoreMenuBackgroundIfActive();
                 return;
             }
@@ -40,6 +42,7 @@ namespace ShaderStripMod
             {
                 heroLayer = -1;
                 visibleMask = 0;
+                ReleaseBlurAndVignetteSuppression();
                 RestoreMenuBackgroundIfActive();
                 return;
             }
@@ -48,6 +51,7 @@ namespace ShaderStripMod
 
             if (heroLayer < 0 || visibleMask == 0)
             {
+                ReleaseBlurAndVignetteSuppression();
                 RestoreMenuBackgroundIfActive();
                 return;
             }
@@ -56,6 +60,7 @@ namespace ShaderStripMod
             RestorePromotedEffects();
             PromotePreservedRenderers();
             PromoteEffects();
+            ApplyBlurAndVignetteSuppression();
             ApplyCameraMask();
             StripAllMaterials();
         }
@@ -83,17 +88,32 @@ namespace ShaderStripMod
                 return;
             }
 
-            if (heroLayer == layer && visibleMask != 0)
+            int nextMask = 1 << layer;
+            if (CaptureShowsAttacks)
+            {
+                AddLayerToMask("Attack", ref nextMask);
+            }
+
+            if (semanticCaptureFlags.ShowEnemiesAndBosses)
+            {
+                AddLayerToMask("Enemies", ref nextMask);
+                AddLayerToMask("Enemy Attack", ref nextMask);
+                AddLayerToMask("Corpse", ref nextMask);
+            }
+
+            if (semanticCaptureFlags.ShowTerrain)
+            {
+                AddLayerToMask("Terrain", ref nextMask);
+                AddLayerToMask("Soft Terrain", ref nextMask);
+            }
+
+            if (heroLayer == layer && visibleMask == nextMask)
             {
                 return;
             }
 
             heroLayer = layer;
-            visibleMask = 1 << heroLayer;
-            if (CaptureShowsAttacks)
-            {
-                AddLayerToMask("Attack", ref visibleMask);
-            }
+            visibleMask = nextMask;
             Log("ShaderStripMod hero layer = " + heroLayer + " (" + LayerMask.LayerToName(heroLayer) + "), visibleMask = 0x" + visibleMask.ToString("X8") + ".");
         }
 
@@ -354,9 +374,15 @@ namespace ShaderStripMod
                 }
             }
 
-            if (Time.unscaledTime - lastPromoteLogTime > 5.0f)
+            bool promoteStatsChanged = found != lastPromoteLogFound ||
+                promotedNow != lastPromoteLogPromoted ||
+                promotedEffects.Count != lastPromoteLogTracked;
+            if (promoteStatsChanged || Time.unscaledTime - lastPromoteLogTime > 30.0f)
             {
                 lastPromoteLogTime = Time.unscaledTime;
+                lastPromoteLogFound = found;
+                lastPromoteLogPromoted = promotedNow;
+                lastPromoteLogTracked = promotedEffects.Count;
                 Log("ShaderStripMod promote scan: matched=" + found + ", promotedNow=" + promotedNow + ", tracked=" + promotedEffects.Count + ".");
             }
         }

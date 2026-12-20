@@ -15,7 +15,16 @@ namespace ShaderStripMod
             if(browserInfoWrappedStyle==null) browserInfoWrappedStyle=new GUIStyle(GUI.skin.label) { wordWrap=true };
             return (text??"").Replace("\\","\\\u200b").Replace("/","/\u200b").Replace("=","=\u200b").Replace("_","_\u200b");
         }
+        private const string BrowserTextInputControlName = "ShaderStripMod.TextInput";
         private int browserGuiReleaseHotControl;
+        internal bool browserTextInputFocused;
+
+        private string BrowserTextField(Rect rect, string value, int maxLength = -1)
+        {
+            GUI.SetNextControlName(BrowserTextInputControlName);
+            string current = value ?? "";
+            return maxLength >= 0 ? GUI.TextField(rect, current, maxLength) : GUI.TextField(rect, current);
+        }
         internal void DrawTextureBrowserGui()
         {
             ReleasePendingMaskEditorPointer();
@@ -110,6 +119,7 @@ namespace ShaderStripMod
                     var region = MaskWorkspaceLayout.Content(width,height);
                     DrawSpriteMaskTab(entry,new Rect(region.X,region.Y,region.Width,region.Height));
                 }
+                browserTextInputFocused = false;
                 GUI.DragWindow(new Rect(0,0,width,24));
                 return;
             }
@@ -128,16 +138,23 @@ namespace ShaderStripMod
             DrawTextureBrowserDetails(detailRect);
             DrawTextureBrowserFooter(width, height);
 
+            if (Event.current == null || Event.current.type != EventType.Layout)
+            {
+                browserTextInputFocused = string.Equals(GUI.GetNameOfFocusedControl(), BrowserTextInputControlName, System.StringComparison.Ordinal);
+            }
+
             GUI.DragWindow(new Rect(0f, 0f, width, 24f));
         }
 
         private void DrawTextureBrowserFooter(float width, float height)
         {
             Rect footer = new Rect(12f, height - 34f, Mathf.Max(1f, width - 24f), 22f);
-            string hints = "Esc " + UiText("Close") + "   " +
-                HotkeyLabel(HotkeyActions.ToggleBrowser) + " " + UiText("Browser") + "   " +
-                HotkeyLabel(HotkeyActions.ToggleCameraPin) + " " + UiText("Camera") + "   " +
-                HotkeyLabel(HotkeyActions.ToggleGameplayIsolation) + " " + UiText("Isolation");
+            string hints = !string.IsNullOrEmpty(lastTransparentPngMessage) && Time.unscaledTime - lastTransparentPngMessageTime < 6f
+                ? lastTransparentPngMessage
+                : "Esc " + UiText("Close") + "   " +
+                    HotkeyLabel(HotkeyActions.ToggleBrowser) + " " + UiText("Browser") + "   " +
+                    HotkeyLabel(HotkeyActions.ToggleCameraPin) + " " + UiText("Camera") + "   " +
+                    HotkeyLabel(HotkeyActions.ToggleGameplayIsolation) + " " + UiText("Isolation");
             Color previous = GUI.color;
             try
             {
@@ -156,12 +173,14 @@ namespace ShaderStripMod
             float buttonHeight = 24f;
             float searchY = 28f;
             float closeWidth = 82f;
+            float pngWidth = 104f;
             float clearWidth = 26f;
-            Rect searchRect = new Rect(12f, searchY, Mathf.Max(120f, width - closeWidth - clearWidth - 36f), buttonHeight);
-            Rect clearRect = new Rect(width - closeWidth - clearWidth - 18f, searchY, clearWidth, buttonHeight);
+            Rect searchRect = new Rect(12f, searchY, Mathf.Max(120f, width - closeWidth - pngWidth - clearWidth - 42f), buttonHeight);
+            Rect clearRect = new Rect(searchRect.xMax + 6f, searchY, clearWidth, buttonHeight);
+            Rect pngRect = new Rect(width - closeWidth - pngWidth - 18f, searchY, pngWidth, buttonHeight);
             Rect closeRect = new Rect(width - closeWidth - 12f, searchY, closeWidth, buttonHeight);
 
-            textureBrowserSearch = GUI.TextField(searchRect, textureBrowserSearch);
+            textureBrowserSearch = BrowserTextField(searchRect, textureBrowserSearch);
             if (string.IsNullOrEmpty(textureBrowserSearch))
             {
                 Color previous = GUI.color;
@@ -178,6 +197,11 @@ namespace ShaderStripMod
             else if (UiButton(clearRect, "×"))
             {
                 textureBrowserSearch = "";
+            }
+
+            if (UiButton(pngRect, "Transp. PNG"))
+            {
+                RequestTransparentPngCapture();
             }
 
             if (UiButton(closeRect, "Close"))
@@ -322,7 +346,8 @@ namespace ShaderStripMod
             var footer=BrowserListLayout.Footer(listRect.x,listRect.y,listRect.width,listRect.height);
             Rect countRect = new Rect(footer.X,footer.Y,footer.Width,footer.Height);
             string modeLabel = textureBrowserMenuMode ? "Menu" : textureBrowserPreserveMode ? "Rules" : (textureBrowserProjectileMode ? "Projectiles" : (textureBrowserAtlasMode ? "Atlases" : (textureBrowserEntityMode ? "Entities" : (textureBrowserNearbyMode ? "Nearby" : "Loaded"))));
-            UiLabel(countRect, UiText(modeLabel) + "  " + indexes.Count + " / " + textureBrowserEntries.Count);
+            bool truncated = maxVisibleBrowserEntries > 0 && indexes.Count >= maxVisibleBrowserEntries && textureBrowserEntries.Count > indexes.Count;
+            UiLabel(countRect, UiText(modeLabel) + "  " + indexes.Count + " / " + textureBrowserEntries.Count + (truncated ? UiText(" (limit)") : ""));
         }
 
         private List<int> GetFilteredTextureBrowserIndexes()
@@ -445,9 +470,9 @@ namespace ShaderStripMod
             DrawTextureBrowserDetailTabAt(rect, 4, columns, tabWidth, rowHeight, gap, "Mask", TextureBrowserMaskTab);
             DrawTextureBrowserDetailTabAt(rect, 5, columns, tabWidth, rowHeight, gap, "Settings", TextureBrowserSettingsTab);
             DrawTextureBrowserDetailTabAt(rect, 6, columns, tabWidth, rowHeight, gap, "Panels", TextureBrowserCompositionTab);
-            DrawTextureBrowserDetailTabAt(rect, 7, columns, tabWidth, rowHeight, gap, "Menu design", TextureBrowserMenuDesignTab);
-            DrawTextureBrowserDetailTabAt(rect, 8, columns, tabWidth, rowHeight, gap, "Performance", TextureBrowserPerformanceTab);
-            DrawTextureBrowserDetailTabAt(rect, 9, columns, tabWidth, rowHeight, gap, "Hotkeys", TextureBrowserHotkeysTab);
+            DrawTextureBrowserDetailTabAt(rect, 7, columns, tabWidth, rowHeight, gap, uiLanguage == "Russian" ? "Оформление" : "Menu design", TextureBrowserMenuDesignTab);
+            DrawTextureBrowserDetailTabAt(rect, 8, columns, tabWidth, rowHeight, gap, uiLanguage == "Russian" ? "Скорость" : "Performance", TextureBrowserPerformanceTab);
+            DrawTextureBrowserDetailTabAt(rect, 9, columns, tabWidth, rowHeight, gap, uiLanguage == "Russian" ? "Клавиши" : "Hotkeys", TextureBrowserHotkeysTab);
         }
 
         private float GetTextureBrowserDetailTabsHeight(float width)
@@ -737,13 +762,13 @@ namespace ShaderStripMod
         private string BuildCaptureToggleStatusText()
         {
             return UiText("Gameplay isolation: {isolation}. Title menu design: {menu}.")
-                .Replace("{isolation}",UiText(gameplayIsolationEnabled ? "On" : "Off"))
-                .Replace("{menu}",UiText(menuDesignEnabled ? "On" : "Off"));
+                .Replace("{isolation}",UiText(gameplayIsolationEnabled ? "On" : "Off").TrimEnd('.'))
+                .Replace("{menu}",UiText(menuDesignEnabled ? "On" : "Off").TrimEnd('.'));
         }
 
         private string BuildCameraStatusText()
         {
-            string cameraStatus=!string.IsNullOrEmpty(cameraPinMessage) ? cameraPinMessage : cameraPin.Active ? "Camera pinned in this room." : "Camera follows the hero.";
+            string cameraStatus=UiText(!string.IsNullOrEmpty(cameraPinMessage) ? cameraPinMessage : cameraPin.Active ? "Camera pinned in this room." : "Camera follows the hero.");
             if(cameraPin.Active)cameraStatus=cameraStatus+" "+HotkeyText("Press {key} again to release.",HotkeyActions.ToggleCameraPin);
             return cameraStatus;
         }
@@ -890,8 +915,11 @@ namespace ShaderStripMod
                 CopyPerformanceProfileToCustom(PerformanceProfileUltra);
             }
 
-            UiLabel(new Rect(rect.x, actionsY2 + 32f, rect.width, 20f), "Profile: " + performanceProfile + " | scheduler: " + (staggerPerformanceTasks ? "on" : "off"));
-            UiLabel(new Rect(rect.x, actionsY2 + 54f, rect.width, 20f), "Projectile capture: " + NormalizeProjectileCaptureMode(projectileCaptureMode));
+            UiLabel(new Rect(rect.x, actionsY2 + 32f, rect.width, 20f), UiText("Profile: {profile} | scheduler: {state}")
+                .Replace("{profile}", UiText(performanceProfile))
+                .Replace("{state}", UiText(staggerPerformanceTasks ? "On" : "Off").TrimEnd('.')));
+            UiLabel(new Rect(rect.x, actionsY2 + 54f, rect.width, 20f), UiText("Projectile capture: {mode}")
+                .Replace("{mode}", UiText(NormalizeProjectileCaptureMode(projectileCaptureMode))));
         }
 
         private void DrawPerformanceProfileButtonAt(Rect rect, int index, int columns, float width, float height, float gap, string profile)
@@ -915,7 +943,9 @@ namespace ShaderStripMod
 
         private void DrawPerformanceRuntimeControls(Rect rect, bool editable)
         {
-            UiLabel(new Rect(rect.x, rect.y, rect.width, 22f), editable ? "Core Runtime - Custom values" : "Core Runtime - values from " + performanceProfile);
+            UiLabel(new Rect(rect.x, rect.y, rect.width, 22f), editable
+                ? UiText("Core Runtime - Custom values")
+                : UiText("Core Runtime - values from {profile}").Replace("{profile}", UiText(performanceProfile)));
             float y = rect.y + 28f;
             DrawPerformanceInput(new Rect(rect.x, y, rect.width, 24f), "ApplyStrip interval", ref applyStripIntervalInput, "seconds", editable);
             y += 28f;
@@ -1116,7 +1146,7 @@ namespace ShaderStripMod
             UiLabel(new Rect(rect.x, rect.y + 2f, labelWidth, rect.height), label);
             bool previousEnabled = GUI.enabled;
             GUI.enabled = editable;
-            value = GUI.TextField(new Rect(inputX, rect.y, inputWidth, rect.height), value);
+            value = BrowserTextField(new Rect(inputX, rect.y, inputWidth, rect.height), value);
             GUI.enabled = previousEnabled;
             if (hasSuffix)
             {
@@ -1223,7 +1253,7 @@ namespace ShaderStripMod
             UiLabel(new Rect(rect.x, rect.y + 2f, labelWidth, rect.height), label);
             bool previousEnabled = GUI.enabled;
             GUI.enabled = editable;
-            value = GUI.TextField(new Rect(inputX, rect.y, inputWidth, rect.height), value);
+            value = BrowserTextField(new Rect(inputX, rect.y, inputWidth, rect.height), value);
             GUI.enabled = previousEnabled;
             if (hasSuffix)
             {

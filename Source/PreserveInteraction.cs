@@ -184,19 +184,7 @@ namespace ShaderStripMod
 
         private bool IsRendererInCurrentScene(Renderer renderer, string sceneName)
         {
-            if (renderer == null || renderer.gameObject == null)
-            {
-                return false;
-            }
-
-            try
-            {
-                return IsCurrentGameplayScene(renderer.gameObject.scene, sceneName);
-            }
-            catch
-            {
-                return false;
-            }
+            return IsGameplayRendererInScope(renderer, sceneName);
         }
 
         private bool RendererHasMaterials(Renderer renderer)

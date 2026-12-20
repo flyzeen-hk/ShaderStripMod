@@ -66,7 +66,7 @@ namespace ShaderStripMod
             {
                 RebuildPreservedRendererDrawSources(sceneName);
             }
-            else
+            else if (!CaptureRulesSuspended)
             {
                 RefreshActivePreservedRendererRules(sceneName);
                 RefreshActivePreservedPathRenderers(sceneName);
@@ -237,7 +237,7 @@ namespace ShaderStripMod
                     continue;
                 }
 
-                AddActivePreservedRenderersUnderPath(path, sceneName, false);
+                AddActivePreservedRenderersUnderPath(path, sceneName, false, GameplayScenePolicy.IsPooledDontDestroyOnLoadTargetPath(path));
             }
         }
 
@@ -286,11 +286,11 @@ namespace ShaderStripMod
                     continue;
                 }
 
-                AddActivePreservedRenderersUnderPath(cleanedPath, sceneName, includeChildren);
+                AddActivePreservedRenderersUnderPath(cleanedPath, sceneName, includeChildren, projectile || GameplayScenePolicy.IsPooledDontDestroyOnLoadTargetPath(cleanedPath));
             }
         }
 
-        private void AddActivePreservedRenderersUnderPath(string cleanedPath, string sceneName, bool includeChildren)
+        private void AddActivePreservedRenderersUnderPath(string cleanedPath, string sceneName, bool includeChildren, bool allowGlobalPool)
         {
             string[] parts = cleanedPath.Split('/');
             if (parts.Length == 0)
@@ -308,6 +308,7 @@ namespace ShaderStripMod
                 return;
             }
 
+            bool isExplicitGlobalPoolPath = GameplayScenePolicy.IsPooledDontDestroyOnLoadTargetPath(cleanedPath);
             for (int i = 0; i < sceneCount; i++)
             {
                 if (preservedRendererDrawSources.Count >= maxPreservedRenderers)
@@ -325,7 +326,15 @@ namespace ShaderStripMod
                     continue;
                 }
 
-                if (!IsCurrentGameplayScene(scene, sceneName))
+                bool isDontDestroyScene = scene.IsValid() && GameplayScenePolicy.IsDontDestroyOnLoadScene(scene.name);
+                if (isDontDestroyScene)
+                {
+                    if (!allowGlobalPool || string.IsNullOrEmpty(sceneName) || IsMenuScene(sceneName))
+                    {
+                        continue;
+                    }
+                }
+                else if (!IsCurrentGameplayScene(scene, sceneName))
                 {
                     continue;
                 }
@@ -345,10 +354,59 @@ namespace ShaderStripMod
                     continue;
                 }
 
+                if (isDontDestroyScene && !isExplicitGlobalPoolPath)
+                {
+                    AddActivePreservedRenderersFromGlobalPoolRoots(roots, parts, sceneName, includeChildren);
+                    continue;
+                }
+
                 for (int j = 0; j < roots.Length; j++)
                 {
                     AddActivePreservedRenderersFromPathMatch(roots[j] != null ? roots[j].transform : null, parts, 0, sceneName, includeChildren);
                 }
+            }
+        }
+
+        private void AddActivePreservedRenderersFromGlobalPoolRoots(GameObject[] roots, string[] parts, string sceneName, bool includeChildren)
+        {
+            for (int i = 0; i < roots.Length; i++)
+            {
+                Transform root = roots[i] != null ? roots[i].transform : null;
+                if (root == null)
+                {
+                    continue;
+                }
+
+                string rootName = CleanUnityName(root.name);
+                if (string.Equals(rootName, "_GameManager", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    for (int j = 0; j < root.childCount; j++)
+                    {
+                        Transform child = root.GetChild(j);
+                        if (child != null && string.Equals(CleanUnityName(child.name), "GlobalPool", System.StringComparison.OrdinalIgnoreCase))
+                        {
+                            MatchGlobalPoolChildren(child, parts, sceneName, includeChildren);
+                        }
+                    }
+                }
+                else if (string.Equals(rootName, "GlobalPool", System.StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(rootName, "Global Pool", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    MatchGlobalPoolChildren(root, parts, sceneName, includeChildren);
+                }
+            }
+        }
+
+        private void MatchGlobalPoolChildren(Transform poolRoot, string[] parts, string sceneName, bool includeChildren)
+        {
+            if (poolRoot == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < poolRoot.childCount; i++)
+            {
+                AddActivePreservedRenderersFromPathMatch(poolRoot.GetChild(i), parts, 0, sceneName, includeChildren);
             }
         }
 
@@ -507,6 +565,7 @@ namespace ShaderStripMod
             preservedRendererCacheSceneName = "";
             nextPreservedRendererCacheRebuildTime = 0f;
             preservedRendererCacheDirty = true;
+            ReleaseSpriteMaskMeshes();
         }
 
         private void MarkPreservedRendererCacheDirty()
@@ -541,7 +600,7 @@ namespace ShaderStripMod
                 return PreserveSkipKind.ProxyRenderer;
             }
 
-            if (!renderer.enabled)
+            if (!renderer.enabled || IsBlurOrVignetteSuppressedRenderer(renderer))
             {
                 return PreserveSkipKind.Disabled;
             }
@@ -714,6 +773,11 @@ namespace ShaderStripMod
 
         private bool HasEffectivePreserveRules()
         {
+            return semanticCaptureFlags.HasSceneRendererTargets || HasEffectiveManualPreserveRules();
+        }
+
+        private bool HasEffectiveManualPreserveRules()
+        {
             if (CaptureRulesSuspended)
             {
                 return false;
@@ -845,6 +909,7 @@ namespace ShaderStripMod
                 renderer.gameObject == null ||
                 IsProxyRenderer(renderer) ||
                 !renderer.enabled ||
+                IsBlurOrVignetteSuppressedRenderer(renderer) ||
                 !renderer.gameObject.activeInHierarchy ||
                 IsRendererLayerAlreadyVisible(renderer) ||
                 !IsRoomRenderer(renderer, sceneName) ||

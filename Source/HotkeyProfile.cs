@@ -11,6 +11,7 @@ namespace ShaderStripMod
         internal const string DumpLoadedAssets = "dumpLoadedAssets";
         internal const string ReloadPreserveList = "reloadPreserveList";
         internal const string ToggleGameplayIsolation = "toggleGameplayIsolation";
+        internal const string CaptureTransparentPng = "captureTransparentPng";
 
         internal static readonly string[] All =
         {
@@ -18,10 +19,11 @@ namespace ShaderStripMod
             ToggleCameraPin,
             DumpLoadedAssets,
             ReloadPreserveList,
-            ToggleGameplayIsolation
+            ToggleGameplayIsolation,
+            CaptureTransparentPng
         };
 
-        private static readonly string[] DefaultKeys = { "F9", "F8", "F10", "F11", "F12" };
+        private static readonly string[] DefaultKeys = { "F9", "F8", "", "F11", "F12", "" };
 
         private static readonly string[] DisplayNames =
         {
@@ -29,7 +31,8 @@ namespace ShaderStripMod
             "Pin or release the camera",
             "Dump loaded assets",
             "Reload preserve rules",
-            "Toggle gameplay isolation"
+            "Toggle gameplay isolation",
+            "Capture transparent PNG"
         };
 
         internal static int IndexOf(string actionId)
@@ -103,6 +106,15 @@ namespace ShaderStripMod
             }
 
             return false;
+        }
+
+        internal static bool IsTextEditingKey(string keyName)
+        {
+            string key = Normalize(keyName);
+            if (key.Length == 0) return false;
+            if (key.Length >= 2 && key[0] == 'F' && char.IsDigit(key[1])) return false;
+            if (key == "Insert" || key == "PageUp" || key == "PageDown") return false;
+            return true;
         }
 
         internal static string GetDisplayName(string keyName)
@@ -295,7 +307,7 @@ namespace ShaderStripMod
 
     internal static class HotkeyProfileCodec
     {
-        internal const int FormatVersion = 1;
+        internal const int FormatVersion = 2;
         internal const string FileName = "ShaderStripMod.hotkeys.txt";
 
         internal static string Serialize(HotkeyProfile profile)
@@ -318,17 +330,38 @@ namespace ShaderStripMod
 
         internal static HotkeyProfile Parse(string text)
         {
+            bool migrated;
+            bool unboundLegacyDumpF10;
+            return Parse(text, out migrated, out unboundLegacyDumpF10);
+        }
+
+        internal static HotkeyProfile Parse(string text, out bool migrated, out bool unboundLegacyDumpF10)
+        {
+            migrated = false;
+            unboundLegacyDumpF10 = false;
             HotkeyProfile profile = HotkeyProfile.CreateDefault();
             if (string.IsNullOrEmpty(text)) return profile;
+            int parsedVersion = 1;
             foreach (string rawLine in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
             {
                 string line = rawLine.Trim();
                 if (line.Length == 0 || line[0] == '#') continue;
                 int separator = line.IndexOf('=');
                 if (separator <= 0) continue;
-                string action = HotkeyActions.Normalize(line.Substring(0, separator).Trim());
-                if (action.Length == 0) continue;
+                string rawKey = line.Substring(0, separator).Trim();
                 string value = line.Substring(separator + 1).Trim();
+                if (string.Equals(rawKey, "formatVersion", StringComparison.OrdinalIgnoreCase))
+                {
+                    int version;
+                    if (int.TryParse(value, out version) && version >= 1)
+                    {
+                        parsedVersion = version;
+                    }
+                    continue;
+                }
+
+                string action = HotkeyActions.Normalize(rawKey);
+                if (action.Length == 0) continue;
                 if (value.Length == 0)
                 {
                     profile.SetBinding(action, "");
@@ -340,8 +373,129 @@ namespace ShaderStripMod
                 profile.SetBinding(action, key);
             }
 
+            if (parsedVersion < FormatVersion)
+            {
+                migrated = true;
+                if (string.Equals(profile.GetBinding(HotkeyActions.DumpLoadedAssets), "F10", StringComparison.Ordinal))
+                {
+                    // F10 is the default Modding API console key; release only legacy v1 defaults and keep custom user binds.
+                    profile.SetBinding(HotkeyActions.DumpLoadedAssets, "");
+                    unboundLegacyDumpF10 = true;
+                }
+            }
+
             profile.RepairConflicts();
             return profile;
+        }
+    }
+
+    internal static class ModdingApiHotkeyPolicy
+    {
+        internal static string ParseConsoleToggleHotkey(string json)
+        {
+            if (string.IsNullOrEmpty(json)) return "";
+            int consoleIndex = FindJsonPropertyObjectStart(json, "ConsoleSettings");
+            if (consoleIndex < 0) return "";
+            string rawValue = ReadJsonStringPropertyInsideObject(json, consoleIndex, "ToggleHotkey");
+            return HotkeyKeyPolicy.Normalize(rawValue);
+        }
+
+        internal static bool ConflictsWithExternalKey(string modKey, string externalKey)
+        {
+            string left = HotkeyKeyPolicy.Normalize(modKey);
+            string right = HotkeyKeyPolicy.Normalize(externalKey);
+            return left.Length > 0 && string.Equals(left, right, StringComparison.Ordinal);
+        }
+
+        private static int FindJsonPropertyObjectStart(string json, string propertyName)
+        {
+            int index = 0;
+            while (index < json.Length)
+            {
+                if (json[index] == '"')
+                {
+                    string token = ReadJsonString(json, ref index);
+                    SkipWhitespace(json, ref index);
+                    if (string.Equals(token, propertyName, StringComparison.Ordinal) && index < json.Length && json[index] == ':')
+                    {
+                        index++;
+                        SkipWhitespace(json, ref index);
+                        return index < json.Length && json[index] == '{' ? index : -1;
+                    }
+                    continue;
+                }
+
+                index++;
+            }
+
+            return -1;
+        }
+
+        private static string ReadJsonStringPropertyInsideObject(string json, int objectStartIndex, string propertyName)
+        {
+            int depth = 0;
+            int index = objectStartIndex;
+            while (index < json.Length)
+            {
+                char ch = json[index];
+                if (ch == '"')
+                {
+                    string key = ReadJsonString(json, ref index);
+                    if (depth == 1)
+                    {
+                        SkipWhitespace(json, ref index);
+                        if (index < json.Length && json[index] == ':')
+                        {
+                            index++;
+                            SkipWhitespace(json, ref index);
+                            if (string.Equals(key, propertyName, StringComparison.Ordinal) && index < json.Length && json[index] == '"')
+                            {
+                                return ReadJsonString(json, ref index);
+                            }
+                        }
+                    }
+                    continue;
+                }
+
+                if (ch == '{') depth++;
+                else if (ch == '}')
+                {
+                    depth--;
+                    if (depth <= 0) break;
+                }
+
+                index++;
+            }
+
+            return "";
+        }
+
+        private static string ReadJsonString(string json, ref int index)
+        {
+            if (index >= json.Length || json[index] != '"') return "";
+            index++;
+            StringBuilder builder = new StringBuilder();
+            while (index < json.Length)
+            {
+                char ch = json[index++];
+                if (ch == '"') return builder.ToString();
+                if (ch == '\\' && index < json.Length)
+                {
+                    char escaped = json[index++];
+                    if (escaped == '"' || escaped == '\\' || escaped == '/') builder.Append(escaped);
+                    else builder.Append(escaped);
+                    continue;
+                }
+
+                builder.Append(ch);
+            }
+
+            return builder.ToString();
+        }
+
+        private static void SkipWhitespace(string json, ref int index)
+        {
+            while (index < json.Length && char.IsWhiteSpace(json[index])) index++;
         }
     }
 }

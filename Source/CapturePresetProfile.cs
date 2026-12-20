@@ -13,6 +13,68 @@ namespace ShaderStripMod
         FullScene
     }
 
+    internal struct SemanticCaptureFlags : IEquatable<SemanticCaptureFlags>
+    {
+        internal bool ShowEnemiesAndBosses;
+        internal bool ShowNpcs;
+        internal bool ShowTerrain;
+        internal bool ShowHud;
+        internal bool HideBlurAndVignette;
+
+        internal bool HasSceneRendererTargets
+        {
+            get { return ShowEnemiesAndBosses || ShowNpcs || ShowTerrain; }
+        }
+
+        internal bool HasAnyVisibilityExpansion
+        {
+            get { return ShowEnemiesAndBosses || ShowNpcs || ShowTerrain || ShowHud; }
+        }
+
+        internal bool HasAnyActive
+        {
+            get { return HasAnyVisibilityExpansion || HideBlurAndVignette; }
+        }
+
+        internal void ClearVisibilityExpansions()
+        {
+            ShowEnemiesAndBosses = false;
+            ShowNpcs = false;
+            ShowTerrain = false;
+            ShowHud = false;
+        }
+
+        internal void ClearAll()
+        {
+            ClearVisibilityExpansions();
+            HideBlurAndVignette = false;
+        }
+
+        public bool Equals(SemanticCaptureFlags other)
+        {
+            return ShowEnemiesAndBosses == other.ShowEnemiesAndBosses &&
+                ShowNpcs == other.ShowNpcs &&
+                ShowTerrain == other.ShowTerrain &&
+                ShowHud == other.ShowHud &&
+                HideBlurAndVignette == other.HideBlurAndVignette;
+        }
+
+        public override bool Equals(object obj)
+        {
+            return obj is SemanticCaptureFlags && Equals((SemanticCaptureFlags)obj);
+        }
+
+        public override int GetHashCode()
+        {
+            int hash = ShowEnemiesAndBosses ? 1 : 0;
+            if (ShowNpcs) hash |= 2;
+            if (ShowTerrain) hash |= 4;
+            if (ShowHud) hash |= 8;
+            if (HideBlurAndVignette) hash |= 16;
+            return hash;
+        }
+    }
+
     internal struct CapturePresetState
     {
         internal CapturePresetMode Mode;
@@ -55,6 +117,37 @@ namespace ShaderStripMod
             }
 
             return state;
+        }
+
+        internal static CapturePresetState ApplyModeSelection(
+            CapturePresetMode requestedMode,
+            SemanticCaptureFlags currentFlags,
+            out SemanticCaptureFlags nextFlags)
+        {
+            CapturePresetState state = Evaluate(requestedMode);
+            nextFlags = currentFlags;
+            if (state.Mode == CapturePresetMode.HeroOnly)
+            {
+                nextFlags.ClearVisibilityExpansions();
+            }
+
+            return state;
+        }
+
+        internal static CapturePresetState ApplySemanticFlagChange(
+            CapturePresetMode currentMode,
+            SemanticCaptureFlags nextFlags)
+        {
+            if (nextFlags.HasAnyActive)
+            {
+                if (currentMode == CapturePresetMode.FullScene ||
+                    (currentMode == CapturePresetMode.HeroOnly && nextFlags.HasAnyVisibilityExpansion))
+                {
+                    return Evaluate(CapturePresetMode.SelectedObjects);
+                }
+            }
+
+            return Evaluate(currentMode);
         }
 
         internal static CapturePresetMode Resolve(bool isolationEnabled, bool suspendPreserveRules, bool showAttacks)
@@ -147,6 +240,7 @@ namespace ShaderStripMod
     {
         internal string Name = "";
         internal bool IsolationEnabled = true;
+        internal SemanticCaptureFlags SemanticFlags;
         internal readonly List<string> RuleLines = new List<string>();
 
         internal CapturePreset Clone()
@@ -154,6 +248,7 @@ namespace ShaderStripMod
             CapturePreset copy = new CapturePreset();
             copy.Name = Name;
             copy.IsolationEnabled = IsolationEnabled;
+            copy.SemanticFlags = SemanticFlags;
             copy.RuleLines.AddRange(RuleLines);
             return copy;
         }
@@ -161,7 +256,7 @@ namespace ShaderStripMod
 
     internal sealed class CapturePresetProfile
     {
-        internal const int FormatVersion = 1;
+        internal const int FormatVersion = 2;
         internal const int MaxPresets = 64;
         internal const int MaxRulesPerPreset = 4096;
 
@@ -233,6 +328,7 @@ namespace ShaderStripMod
         {
             target.Name = name;
             target.IsolationEnabled = source.IsolationEnabled;
+            target.SemanticFlags = source.SemanticFlags;
             target.RuleLines.Clear();
             for (int i = 0; i < source.RuleLines.Count && target.RuleLines.Count < MaxRulesPerPreset; i++)
             {
@@ -267,6 +363,14 @@ namespace ShaderStripMod
                     builder.AppendLine();
                     builder.AppendLine("preset=" + preset.Name);
                     builder.AppendLine("isolation=" + (preset.IsolationEnabled ? "On" : "Off"));
+                    if (preset.SemanticFlags.HasAnyActive)
+                    {
+                        builder.AppendLine("semanticShowEnemies=" + (preset.SemanticFlags.ShowEnemiesAndBosses ? "On" : "Off"));
+                        builder.AppendLine("semanticShowNpcs=" + (preset.SemanticFlags.ShowNpcs ? "On" : "Off"));
+                        builder.AppendLine("semanticShowTerrain=" + (preset.SemanticFlags.ShowTerrain ? "On" : "Off"));
+                        builder.AppendLine("semanticShowHud=" + (preset.SemanticFlags.ShowHud ? "On" : "Off"));
+                        builder.AppendLine("semanticHideBlurVignette=" + (preset.SemanticFlags.HideBlurAndVignette ? "On" : "Off"));
+                    }
                     for (int j = 0; j < preset.RuleLines.Count; j++)
                     {
                         if (CapturePresetPolicy.IsSupportedRuleLine(preset.RuleLines[j]))
@@ -342,6 +446,41 @@ namespace ShaderStripMod
                     continue;
                 }
 
+                if (string.Equals(key, "semanticShowEnemies", StringComparison.OrdinalIgnoreCase))
+                {
+                    bool flag;
+                    if (TryParseToggle(value, out flag)) current.SemanticFlags.ShowEnemiesAndBosses = flag;
+                    continue;
+                }
+
+                if (string.Equals(key, "semanticShowNpcs", StringComparison.OrdinalIgnoreCase))
+                {
+                    bool flag;
+                    if (TryParseToggle(value, out flag)) current.SemanticFlags.ShowNpcs = flag;
+                    continue;
+                }
+
+                if (string.Equals(key, "semanticShowTerrain", StringComparison.OrdinalIgnoreCase))
+                {
+                    bool flag;
+                    if (TryParseToggle(value, out flag)) current.SemanticFlags.ShowTerrain = flag;
+                    continue;
+                }
+
+                if (string.Equals(key, "semanticShowHud", StringComparison.OrdinalIgnoreCase))
+                {
+                    bool flag;
+                    if (TryParseToggle(value, out flag)) current.SemanticFlags.ShowHud = flag;
+                    continue;
+                }
+
+                if (string.Equals(key, "semanticHideBlurVignette", StringComparison.OrdinalIgnoreCase))
+                {
+                    bool flag;
+                    if (TryParseToggle(value, out flag)) current.SemanticFlags.HideBlurAndVignette = flag;
+                    continue;
+                }
+
                 if (string.Equals(key, "rule", StringComparison.OrdinalIgnoreCase) &&
                     current.RuleLines.Count < CapturePresetProfile.MaxRulesPerPreset &&
                     CapturePresetPolicy.IsSupportedRuleLine(value))
@@ -395,5 +534,10 @@ namespace ShaderStripMod
 
             return false;
         }
+    }
+
+    public sealed partial class ShaderStripMod
+    {
+        internal SemanticCaptureFlags semanticCaptureFlags;
     }
 }

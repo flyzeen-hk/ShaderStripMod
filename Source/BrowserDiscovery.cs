@@ -20,6 +20,7 @@ namespace ShaderStripMod
             backgroundImageFilesDirty = true;
             if (!visible)
             {
+                browserTextInputFocused = false;
                 CancelHotkeyCapture();
                 ReleaseMaskEditor();CancelTexturePreviewPointer();maskLibraryMode=false;
                 browserInputReleaseFrame = Time.frameCount + 1;

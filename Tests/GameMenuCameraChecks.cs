@@ -24,7 +24,7 @@ namespace ShaderStripMod
         readonly Dictionary<UnityEngine.Camera,int> strippedMasks=new Dictionary<UnityEngine.Camera,int>();
         string GetActiveSceneName() { return testScene; }
         bool IsMenuScene(string scene) { return scene.StartsWith("Menu"); }
-        void AddLayerToMask(string name,ref int mask) { if(name=="uGUI") mask|=1<<27; }
+        void AddLayerToMask(string name,ref int mask) { if(name=="uGUI") mask|=1<<27; if(name=="UI") mask|=1<<5; }
         static void RunGameMenuCameraChecks()
         {
             const int player=1<<9,attack=1<<17,gui=1<<27,defaultWorld=1;
@@ -60,6 +60,15 @@ namespace ShaderStripMod
             mod.ConfigureGameplayCamera(offscreen,world);mod.ReassertGameplayCameraBeforeCull(offscreen);
             Check(offscreen.cullingMask==-1&&offscreen.clearFlags==UnityEngine.CameraClearFlags.Skybox&&!mod.strippedMasks.ContainsKey(offscreen),"Do not alter offscreen camera masks or clear flags");
             Check(mod.GetGameplayWorldCamera(new[]{hud,offscreen})==null,"Never clear sole UI camera to draw replacement background");
+            mod.semanticCaptureFlags.ShowHud=true;
+            foreach(var camera in UnityEngine.Camera.allCameras) mod.ConfigureGameplayCamera(camera,world);
+            Check(world.cullingMask==(player|attack),"Game HUD toggle never enables UI on gameplay world camera");
+            Check(hud.cullingMask==(gui|(1<<5)),"Game HUD toggle retains original UI layer on HUD camera");
+            hud.cullingMask=0;mod.ReassertGameplayCameraBeforeCull(hud);
+            Check(hud.cullingMask==(gui|(1<<5)),"Reassert preserves retained Game HUD layer on HUD camera");
+            mod.semanticCaptureFlags.ShowHud=false;
+            mod.ConfigureGameplayCamera(hud,world);
+            Check(hud.cullingMask==gui,"Disabling Game HUD toggle strips UI layer back out of HUD camera");
             UnityEngine.Camera.main=world;canvas.worldCamera=fx;mod.ReassertGameplayCameraBeforeCull(hud);mod.ReassertGameplayCameraBeforeCull(fx);
             Check(hud.cullingMask==0&&fx.cullingMask==gui,"Follow actual Canvas camera when game moves menu");
             canvas.renderMode=UnityEngine.RenderMode.ScreenSpaceOverlay;

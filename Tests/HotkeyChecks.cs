@@ -10,9 +10,10 @@ namespace ShaderStripMod
             HotkeyProfile profile = HotkeyProfile.CreateDefault();
             Check(profile.GetBinding(HotkeyActions.ToggleBrowser) == "F9", "Browser hotkey defaults to F9");
             Check(profile.GetBinding(HotkeyActions.ToggleCameraPin) == "F8", "Camera pin hotkey defaults to F8");
-            Check(profile.GetBinding(HotkeyActions.DumpLoadedAssets) == "F10", "Dump hotkey defaults to F10");
+            Check(profile.GetBinding(HotkeyActions.DumpLoadedAssets) == "", "Dump hotkey defaults to unbound");
             Check(profile.GetBinding(HotkeyActions.ReloadPreserveList) == "F11", "Reload hotkey defaults to F11");
             Check(profile.GetBinding(HotkeyActions.ToggleGameplayIsolation) == "F12", "Isolation hotkey defaults to F12");
+            Check(profile.GetBinding(HotkeyActions.CaptureTransparentPng) == "", "Transparent PNG hotkey defaults to unbound");
             Check(profile.GetBinding("unknownAction") == "", "Unknown hotkey action has no binding");
             Check(profile.IsAction("TOGGLEBROWSER"), "Action lookup is case-insensitive");
             Check(!profile.IsAction("unknownAction"), "Unknown action is rejected by lookup");
@@ -23,9 +24,17 @@ namespace ShaderStripMod
             foreach (string action in HotkeyActions.All)
             {
                 string key = profile.GetBinding(action);
-                Check(HotkeyKeyPolicy.IsAssignable(key), "Default key is assignable for " + action);
-                Check(!HotkeyKeyPolicy.IsReserved(key), "Default key is not reserved for " + action);
-                Check(defaults.Add(key), "Default keys are unique for " + action);
+                if (HotkeyActions.GetDefaultKey(action).Length == 0)
+                {
+                    Check(key.Length == 0, "Optional default binding starts empty for " + action);
+                }
+                else
+                {
+                    Check(HotkeyKeyPolicy.IsAssignable(key), "Default key is assignable for " + action);
+                    Check(!HotkeyKeyPolicy.IsReserved(key), "Default key is not reserved for " + action);
+                    Check(defaults.Add(key), "Default keys are unique for " + action);
+                }
+
                 Check(HotkeyActions.GetDefaultKey(action) == key, "Default key helper agrees for " + action);
             }
         }
@@ -88,9 +97,29 @@ namespace ShaderStripMod
                 "dumpLoadedAssets=bogus\r\nreloadPreserveList=Z\r\nunknownAction=F6\r\n");
             Check(parsed.GetBinding(HotkeyActions.ToggleBrowser) == "F7", "Parsed hotkeys normalize key case");
             Check(parsed.GetBinding(HotkeyActions.ToggleCameraPin) == "", "Parsed empty hotkey clears the binding");
-            Check(parsed.GetBinding(HotkeyActions.DumpLoadedAssets) == "F10", "Parsed invalid hotkey keeps the default");
+            Check(parsed.GetBinding(HotkeyActions.DumpLoadedAssets) == "", "Parsed invalid hotkey keeps the v2 default");
             Check(parsed.GetBinding(HotkeyActions.ReloadPreserveList) == "Z", "Parsed letters are accepted");
             Check(parsed.GetBinding(HotkeyActions.ToggleGameplayIsolation) == "F12", "Unlisted actions keep defaults");
+
+            bool migratedLegacyF10;
+            bool unboundLegacyF10;
+            HotkeyProfile v1Legacy = HotkeyProfileCodec.Parse("formatVersion=1\r\ndumpLoadedAssets=F10\r\n", out migratedLegacyF10, out unboundLegacyF10);
+            Check(migratedLegacyF10 && unboundLegacyF10 && v1Legacy.GetBinding(HotkeyActions.DumpLoadedAssets) == "", "Legacy v1 F10 dump binding migrates to unbound");
+
+            bool migratedCustomDump;
+            bool unboundCustomDump;
+            HotkeyProfile v1Custom = HotkeyProfileCodec.Parse("formatVersion=1\r\ndumpLoadedAssets=K\r\n", out migratedCustomDump, out unboundCustomDump);
+            Check(migratedCustomDump && !unboundCustomDump && v1Custom.GetBinding(HotkeyActions.DumpLoadedAssets) == "K", "Legacy v1 custom dump binding stays bound");
+
+            bool migratedV2;
+            bool unboundV2;
+            HotkeyProfile v2F10 = HotkeyProfileCodec.Parse("formatVersion=2\r\ndumpLoadedAssets=F10\r\n", out migratedV2, out unboundV2);
+            Check(!migratedV2 && !unboundV2 && v2F10.GetBinding(HotkeyActions.DumpLoadedAssets) == "F10", "Explicit v2 F10 dump binding is respected");
+
+            string apiJson = "{\"ConsoleSettings\":{\"Enabled\":true,\"ToggleHotkey\":\"F10\"}}";
+            Check(ModdingApiHotkeyPolicy.ParseConsoleToggleHotkey(apiJson) == "F10", "Modding API Console ToggleHotkey is parsed from global settings JSON");
+            Check(ModdingApiHotkeyPolicy.ConflictsWithExternalKey("f10", "F10"), "External hotkey conflict matching is case-insensitive");
+            Check(!ModdingApiHotkeyPolicy.ConflictsWithExternalKey("", "F10"), "Unbound mod action does not report external conflict");
 
             HotkeyProfile duplicates = HotkeyProfileCodec.Parse("toggleBrowser=F1\ntoggleCameraPin=F1\n");
             Check(duplicates.GetBinding(HotkeyActions.ToggleBrowser) == "F1", "First duplicate hotkey keeps its key");
@@ -149,6 +178,9 @@ namespace ShaderStripMod
 
             profile.SetBinding(HotkeyActions.ToggleCameraPin, "");
             Check(profile.GetBinding(HotkeyActions.ToggleCameraPin) == "", "Bindings can be cleared");
+
+            Check(!HotkeyKeyPolicy.IsTextEditingKey("F9") && !HotkeyKeyPolicy.IsTextEditingKey("F1") && !HotkeyKeyPolicy.IsTextEditingKey("Insert") && !HotkeyKeyPolicy.IsTextEditingKey("PageUp") && !HotkeyKeyPolicy.IsTextEditingKey(""), "Function and page navigation keys are not treated as text editing keys");
+            Check(HotkeyKeyPolicy.IsTextEditingKey("A") && HotkeyKeyPolicy.IsTextEditingKey("Space") && HotkeyKeyPolicy.IsTextEditingKey("Backspace") && HotkeyKeyPolicy.IsTextEditingKey("Alpha1") && HotkeyKeyPolicy.IsTextEditingKey("Delete"), "Typing and text navigation keys are blocked from toggling while typing");
 
             HotkeyProfile original = HotkeyProfile.CreateDefault();
             HotkeyProfile clone = original.Clone();

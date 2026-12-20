@@ -495,6 +495,11 @@ namespace ShaderStripMod
 
         private void RefreshAfterPreserveManagerChange()
         {
+            RefreshAfterPreserveManagerChange(true);
+        }
+
+        private void RefreshAfterPreserveManagerChange(bool switchToRulesTab)
+        {
             RestoreShaders();
             RestorePromotedEffects();
             RestorePreservedRendererDraws();
@@ -505,7 +510,11 @@ namespace ShaderStripMod
                 ApplyStrip();
             }
 
-            RefreshPreserveManagerEntries();
+            if (switchToRulesTab || textureBrowserPreserveMode)
+            {
+                RefreshPreserveManagerEntries();
+            }
+
             preserveManagerRuntimeReportDirty = true;
         }
 

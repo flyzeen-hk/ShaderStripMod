@@ -1,6 +1,45 @@
 # Changelog
 
-All notable changes to the stable line of ShaderStripMod. The project follows semantic versioning in the `1.29.x`-`1.31.x` series. History before 1.29.28 was not maintained as a public changelog.
+All notable changes to the stable line of ShaderStripMod. The project follows semantic versioning in the `1.29.x`-`1.32.x` series. History before 1.29.28 was not maintained as a public changelog.
+
+## [1.32.0] - 2026-12-20
+
+### Added
+
+- **Quick semantic capture filters (F9 → Settings):** one-click toggles for **Enemies & Bosses**, **NPCs**, **Terrain**, **Game HUD** and **Hide Blur / Vignette**, plus **Reset semantic filters**, without editing or deleting saved `ShaderStripMod.preserve.txt` rules. Settings persist in `ShaderStripMod.settings.txt` and apply immediately without leaving the Settings tab.
+- **Transparent PNG export:** renders the active gameplay scene to an RGBA32 PNG with a clean transparent background (`alpha = 0`), detaching the background image/collage command buffers and temporarily disabling transparent-unsafe camera effects (bloom, blur, grain, vignette, brightness). Available via the **Transp. PNG** toolbar button in F9, the **Capture transparent PNG** section in F9 → Settings (with optional **Include game HUD** toggle requiring **Game HUD**), or an optional unassigned hotkey in F9 → Hotkeys. Saves to the export folder with a short filename toast in the F9 footer.
+- **Hotkey profile v2 & Modding API F10 conflict protection (`Source/HotkeyProfile.cs`, `Source/Hotkeys.cs`, `Source/HotkeysGui.cs`):** the resource dump action is now unassigned by default to avoid colliding with the Modding API console toggle (`F10`); legacy v1 profiles with `F10` bound to dump are migrated cleanly to unassigned. F9 → Hotkeys parses the Modding API console hotkey from `ModdingApi.GlobalSettings.json` and displays an inline warning when a mod hotkey conflicts with it.
+- **Pooled `DontDestroyOnLoad` preserve support (`Source/RenderStatePolicy.cs`, `Source/PreservedRendering.cs`):** resolves pooled global objects safely during gameplay preserve matching.
+- **Pause hitstop recovery (`Source/BrowserPause.cs`):** `BrowserPausePolicy.ResolveRestoreTimeScale` restores `Time.timeScale` to `1` when F9 opened during a temporary hitstop (`FreezeMoment`) with no external game pause.
+
+### Changed
+
+- **Cloned stripped materials (`Source/PreserveMatching.cs`):** stripping now uses cloned materials rather than mutating shared materials in place, and respects `CaptureRulesSuspended`, semantic capture flags and blur/vignette suppression.
+- **Entity & NPC detection (`Source/SemanticCapture.cs`, `Source/BrowserEntries.cs`, `Source/ShaderStripMod.cs`):** refined `NpcNameHints` and `IsNpcPathMatch` to include NPCs located under `_Props/` (for example `_Props/Shaman Trapped`) while excluding particle/hut/prompt/dream-dialogue false positives. Added `_Props` to `EntityContainerNames` so Entities lists `_Props/Shaman Trapped` as `NPC Shaman Trapped` instead of collapsing the container to `Entity _Props`.
+- **Browser UX and diagnostics:**
+  - `RefreshAfterPreserveManagerChange(bool switchToRulesTab)` keeps users on the Settings tab when toggling semantic filters or capture modes.
+  - F9 → Hotkeys pins the yellow key-capture banner and **Cancel capture** button above the scroll view so they remain visible while rebinding entries at the bottom.
+  - Browser list footer appends `(limit)` when truncated by `maxVisibleBrowserEntries`.
+  - `GetPreserveScanStatus()` accounts for active semantic toggles so Settings no longer falsely reports "no active preserve rules" when `ShaderStripMod.preserve.txt` is empty.
+  - Shortened Russian detail tab labels (`Оформление`, `Скорость`, `Клавиши`) to prevent clipping, localized Performance tab and `Status: ` strings, trimmed duplicate trailing dots on status lines, and deduplicated `promote scan:` log output with a 30-second cooldown.
+  - `BackgroundCameraFrame` enforces full `tk2dCamera` viewport rect restoration cleanly; `BackgroundImage` hides when the media collage is active and respects `transparentPngCaptureInProgress`; `Composition` respects menu master volume and deduplicates repeated per-panel error messages; `CameraPin` preserves pinned state across transparent PNG capture.
+
+### Fixed
+
+- **Transparent PNG omitted NPCs and preserved renderers (`Source/TransparentCapture.cs`):** moved `SyncPreservedRendererDraws()` before assigning `world.targetTexture = rt`. Previously `GetWorldCamera()` excluded cameras with a non-null `targetTexture`, returned `null`, and cleared the preserved-renderer `CommandBuffer` right before `world.Render()`.
+- **Entities tab collapsed `_Props/*` NPCs into `Entity _Props`:** fixed by adding `_Props` to `EntityContainerNames`.
+- **Repeated suffix stripping (`Source/DiagnosticsAndIdentity.cs`):** strips all occurrences of internal suffixes instead of only the first match.
+
+### Verified
+
+- Release build `1.32.0` (`AssemblyVersion` / `FileVersion` `1.32.0.0`): 0 errors, 0 warnings. DLL SHA-256 `12a9696c23461b2a9b68efd39d7ed97ba3a4413bb98753fdceb4ca295aa396c5`; PDB SHA-256 `fde469f7ecc714ca45915716f2bb1675ad3541584ebf2e1ae037d4715c758c4c`.
+- Eight test projects: **159,660 assertions** (`BrowserInputGateChecks` 39, `CameraPinChecks` 249, `MenuBackgroundDecorationsChecks` 23, `MenuMediaChecks` 146,058, `MenuResourcesChecks` 25, `PersistenceChecks` 24, `RegressionChecks` 4,618, `TexturePreviewChecks` 8,624).
+- Live gameplay check (same code built as `1.31.1` right before bumping version metadata to `1.32.0`, running solo under Modding API `1.5.78.11833-77` at `1280×720` in `Crossroads_ShamanTemple`):
+  - Verified `NPC Shaman Trapped` (`_Props/Shaman Trapped`, `Hero Detector(13)`) in Entities with `shaman_particles` / `shaman_hut_lit` excluded.
+  - Verified `NPC`, `Enemies & Bosses`, `Terrain`, `Game HUD`, `Hide Blur / Vignette` and `Reset semantic filters` keep users on Settings and update diagnostics accurately.
+  - Verified transparent PNG export produces `1280×720 RGBA` with all four corners `(0, 0, 0, 0)`, clean Snail Shaman (`8,907` px) and Knight (`2,585` px), optional HUD inclusion, menu guard message, and zero errors/exceptions in `ModLog.txt` and `Player.log`.
+  - Verified `F10` Modding API console conflict warning, pinned yellow capture banner, `Esc` canceling key capture without closing F9, `Alpha1` / isolation toggle, `F8` camera pin across transparent PNG capture, `(limit)` footer label and Russian UI layout.
+- Multi-room transitions, death/cutscene camera-pin releases, media-collage playback and other video codecs remain unverified in this pass.
 
 ## [1.31.1] - 2026-11-02
 

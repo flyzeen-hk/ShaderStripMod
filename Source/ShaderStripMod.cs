@@ -115,7 +115,7 @@ namespace ShaderStripMod
         };
         private static readonly string[] EffectTags = { "Nail Attack", "Hero Spell" };
         private static readonly string[] EffectNames = { "Slash", "Fireball", "Focus", "Scream", "Dive", "Shield", "Soul" };
-        private static readonly string[] EntityContainerNames = { "Battle Scene", "_Enemies", "_NPCs", "infected_event", "non_infected_event" };
+        private static readonly string[] EntityContainerNames = { "Battle Scene", "_Enemies", "_NPCs", "_Props", "infected_event", "non_infected_event" };
         private static readonly string[] EntityIgnoredRootPrefixes =
         {
             "_GameCameras",
@@ -174,7 +174,25 @@ namespace ShaderStripMod
             "Leg Eater",
             "Divine",
             "Jiji",
-            "Elderbug"
+            "Elderbug",
+            "Shaman Trapped",
+            "Shaman Meeting",
+            "Salubra",
+            "Iselda",
+            "Lemm",
+            "Nailsmith",
+            "Mask Maker",
+            "Grubfather",
+            "Millibelle",
+            "Bardoon",
+            "Confessor",
+            "Tuk",
+            "Willoh",
+            "Midwife",
+            "Moss Prophet",
+            "Little Fool",
+            "Menderbug",
+            "Brumm"
         };
         private static readonly string[] MobNameHints =
         {
@@ -261,7 +279,15 @@ namespace ShaderStripMod
         private readonly HashSet<string> preservedRendererExactMatchKeys = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> preservedProjectileRendererExactMatchKeys = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<int, RecentRendererSnapshot> recentProjectileRenderers = new Dictionary<int, RecentRendererSnapshot>();
-        private readonly Dictionary<Material, Shader> strippedShaders = new Dictionary<Material, Shader>();
+        private struct StrippedMaterialSlotBinding
+        {
+            internal int Slot;
+            internal global::ShaderStripMod.Runtime.OwnedBinding<Material> Binding;
+        }
+
+        private readonly Dictionary<Material, Material> strippedMaterialClones = new Dictionary<Material, Material>();
+        private readonly HashSet<Material> strippedCloneMaterials = new HashSet<Material>();
+        private readonly Dictionary<Renderer, List<StrippedMaterialSlotBinding>> strippedMaterialBindings = new Dictionary<Renderer, List<StrippedMaterialSlotBinding>>();
         private readonly Dictionary<Camera, Color> strippedBackgrounds = new Dictionary<Camera, Color>();
         private readonly Dictionary<Camera, int> strippedMasks = new Dictionary<Camera, int>();
         private readonly Dictionary<Camera, CameraClearFlags> strippedClearFlags = new Dictionary<Camera, CameraClearFlags>();
@@ -315,6 +341,9 @@ namespace ShaderStripMod
         private int heroLayer = -1;
         private int visibleMask;
         private float lastPromoteLogTime;
+        private int lastPromoteLogFound = -1;
+        private int lastPromoteLogPromoted = -1;
+        private int lastPromoteLogTracked = -1;
         private float nextPreservedRendererCacheRebuildTime;
         private bool preservedRendererCacheDirty = true;
         private bool preservedRendererRuleIndexDirty = true;
@@ -467,6 +496,7 @@ namespace ShaderStripMod
                 ", dump " + HotkeyLogLabel(HotkeyActions.DumpLoadedAssets) +
                 ", reload " + HotkeyLogLabel(HotkeyActions.ReloadPreserveList) +
                 ", gameplay isolation " + HotkeyLogLabel(HotkeyActions.ToggleGameplayIsolation) +
+                ", transparent PNG " + HotkeyLogLabel(HotkeyActions.CaptureTransparentPng) +
                 ". Change them in the browser's Hotkeys tab. All actions except the browser toggle are ignored while the browser is open.");
             ApplyStrip();
         }
@@ -531,16 +561,24 @@ namespace ShaderStripMod
 
         private void EnableGameplayVisuals()
         {
+            EnableGameplayVisuals(CapturePresetMode.SelectedObjects, true);
+        }
+
+        private void EnableGameplayVisuals(CapturePresetMode targetMode, bool applyChanges)
+        {
             if (!initialized || gameplayIsolationEnabled)
             {
                 return;
             }
 
             gameplayIsolationEnabled = true;
-            captureMode = CapturePresetMode.SelectedObjects;
+            captureMode = targetMode;
             SaveExportSettings();
             preserveManagerRuntimeReportDirty = true;
-            ApplyStrip();
+            if (applyChanges)
+            {
+                ApplyStrip();
+            }
             Log("ShaderStripMod gameplay isolation applied.");
         }
 
@@ -568,6 +606,11 @@ namespace ShaderStripMod
 
         private void SetGameplayIsolationEnabled(bool enabled)
         {
+            SetGameplayIsolationEnabled(enabled, null, true);
+        }
+
+        private void SetGameplayIsolationEnabled(bool enabled, CapturePresetMode? targetMode, bool applyChanges)
+        {
             if (gameplayIsolationEnabled == enabled)
             {
                 return;
@@ -575,7 +618,7 @@ namespace ShaderStripMod
 
             if (enabled)
             {
-                EnableGameplayVisuals();
+                EnableGameplayVisuals(targetMode ?? CapturePresetMode.SelectedObjects, applyChanges);
             }
             else
             {
@@ -642,6 +685,7 @@ namespace ShaderStripMod
             RestoreProjectileVisibilityWatchers();
             RestorePreservedRendererDraws();
             RestorePreservedRendererProxies();
+            ReleaseBlurAndVignetteSuppression();
             ReleaseSpriteMaskMeshes();
             ReleaseMaskEditor();
             MarkPreservedRendererCacheDirty();
@@ -680,6 +724,7 @@ namespace ShaderStripMod
             ReleaseCustomMenu();ReleaseMenuObjectPreview();
             RestorePart0RuntimeGate("SceneChanged");
             OnVisualOverrideFoundationSceneChanged();
+            RestoreShaders();
             RestoreBackgrounds();
             RestoreCameraClearFlags();
             RestoreCameraMasks();
@@ -687,6 +732,7 @@ namespace ShaderStripMod
             RestoreProjectileVisibilityWatchers();
             RestorePreservedRendererDraws();
             RestorePreservedRendererProxies();
+            ReleaseBlurAndVignetteSuppression();
             ReleaseSpriteMaskMeshes();
             ReleaseMaskEditor();
             MarkPreservedRendererCacheDirty();
@@ -697,6 +743,9 @@ namespace ShaderStripMod
             textureBrowserNeedsRefresh = true;
             preserveManagerRuntimeReportDirty = true;
             lastPromoteLogTime = 0f;
+            lastPromoteLogFound = -1;
+            lastPromoteLogPromoted = -1;
+            lastPromoteLogTracked = -1;
             UpdateTextureBrowserMenuInputBlocker();
             Log("ShaderStripMod scene changed to " + sceneName + ".");
 

@@ -17,6 +17,7 @@ namespace ShaderStripMod
             objectPathCacheMisses = 0;
             objectPathCacheEvictions = 0;
             InvalidateVisualOverrideResolutionCache();
+            ClearSemanticCaches();
         }
 
         private float GetApplyStripInterval()

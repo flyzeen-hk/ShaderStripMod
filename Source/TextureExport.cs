@@ -17,7 +17,7 @@ namespace ShaderStripMod
             }
 
             UiLabel(new Rect(rect.x, rect.y + 2f, 52f, rect.height), "Export");
-            exportDirectoryInput = GUI.TextField(new Rect(rect.x + 56f, rect.y, Mathf.Max(80f, rect.width - 254f), rect.height), exportDirectoryInput);
+            exportDirectoryInput = BrowserTextField(new Rect(rect.x + 56f, rect.y, Mathf.Max(80f, rect.width - 254f), rect.height), exportDirectoryInput);
 
             if (UiButton(new Rect(rect.xMax - 194f, rect.y, 56f, rect.height), "Save"))
             {

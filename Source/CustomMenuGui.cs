@@ -148,7 +148,7 @@ namespace ShaderStripMod
             if(background!=null){customMenuFile=background;customMenuEnabled=true;ReleaseMenuPlayback();SaveExportSettings();UpdateCustomMenu();}
             if(logo!=null){customMenuLogoFile=logo;customMenuEnabled=true;ReleaseCustomMenuLogo();SaveExportSettings();UpdateCustomMenu();}
             if(clearLogo){customMenuLogoFile="";ReleaseCustomMenuLogo();SaveExportSettings();}
-            if(reset){customMenuEnabled=false;customMenuFile=customMenuLogoFile="";customMenuPaused=false;customMenuLayout="Cover";customMenuTextColor="Original";customMenuTextScale=1;ReleaseCustomMenu();SaveExportSettings();UpdateImageBackground();}
+            if(reset){customMenuEnabled=false;customMenuFile=customMenuLogoFile="";customMenuPaused=false;customMenuAudioEnabled=false;customMenuMuted=false;customMenuVolume=MediaAudioPolicy.DefaultVolume;customMenuLayout="Cover";customMenuTextColor="Original";customMenuTextScale=1;ReleaseCustomMenu();SaveExportSettings();UpdateImageBackground();}
             if(remove!=null)RemoveCustomMenuMedia(remove);
             if(restoreTrashMedia!=null)RestoreMenuTrashFile(restoreTrashMedia);
             if(cancelDeleteTrashMedia)pendingDeleteMenuTrash=null;

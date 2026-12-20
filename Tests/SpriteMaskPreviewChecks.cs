@@ -57,6 +57,17 @@ namespace ShaderStripMod
             var offscreen=new UnityEngine.Camera { targetTexture=new object(),rect=new UnityEngine.Rect(.1f,.2f,.4f,.5f) };
             mod.EnforceBackgroundCameraFrame(offscreen);Check(offscreen.rect.y==.2f,"Do not resize offscreen rendering targets");
             mod.RestoreBackgroundCameraFrames();Check(camera.rect.y==.002f&&camera.rect.height==.996f,"Restore original camera viewport when mod is disabled");
+            var gameplayCam=new UnityEngine.Camera { rect=new UnityEngine.Rect(0,.125f,1,.75f),testTk2d=new tk2dCamera() };
+            gameplayCam.testTk2d.CameraSettings.rect=new UnityEngine.Rect(0,.125f,1,.75f);
+            mod.menuDesignEnabled=false;mod.gameplayIsolationEnabled=true;
+            mod.EnforceBackgroundCameraFrame(gameplayCam);
+            Check(gameplayCam.rect.y==0&&gameplayCam.rect.height==1&&gameplayCam.testTk2d.CameraSettings.rect.y==0&&gameplayCam.testTk2d.CameraSettings.rect.height==1,"Gameplay background enforcement updates tk2d CameraSettings.rect as well");
+            mod.RestoreBackgroundCameraFrames();
+            Check(gameplayCam.rect.y==.125f&&gameplayCam.rect.height==.75f&&gameplayCam.testTk2d.CameraSettings.rect.y==.125f&&gameplayCam.testTk2d.CameraSettings.rect.height==.75f,"Restoring gameplay camera frames restores tk2d CameraSettings.rect");
+            gameplayCam.testTk2d.viewportClippingEnabled=true;
+            mod.EnforceBackgroundCameraFrame(gameplayCam);
+            Check(gameplayCam.testTk2d.CameraSettings.rect.y==.125f,"Gameplay tk2dCamera with explicit viewport clipping keeps its CameraSettings.rect");
+            mod.RestoreBackgroundCameraFrames();
         }
     }
 }

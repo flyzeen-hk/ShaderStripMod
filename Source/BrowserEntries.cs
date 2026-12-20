@@ -286,13 +286,23 @@ namespace ShaderStripMod
 
         private bool IsEntityCandidateRenderer(Renderer renderer, string objectPath)
         {
-            if (renderer == null || renderer.gameObject == null || string.IsNullOrEmpty(objectPath) || IsIgnoredEntityPath(objectPath) || IsHeroEntityPath(objectPath))
+            if (renderer == null || renderer.gameObject == null || string.IsNullOrEmpty(objectPath) || IsHeroEntityPath(objectPath))
             {
                 return false;
             }
 
             string rootPath = GetEntityRootPath(objectPath);
             if (IsHeroEntityRoot(rootPath))
+            {
+                return false;
+            }
+
+            if (IsNpcPathMatch(objectPath))
+            {
+                return true;
+            }
+
+            if (IsIgnoredEntityPath(objectPath))
             {
                 return false;
             }
@@ -306,7 +316,6 @@ namespace ShaderStripMod
             }
 
             return ContainsAny(objectPath, BossNameHints) ||
-                ContainsAny(objectPath, NpcNameHints) ||
                 ContainsAny(objectPath, MobNameHints);
         }
 
@@ -600,9 +609,30 @@ namespace ShaderStripMod
                 return false;
             }
 
+            return IsGameplayRendererInScope(renderer, sceneName);
+        }
+
+        private bool IsGameplayRendererInScope(Renderer renderer, string activeSceneName)
+        {
+            if (renderer == null || renderer.gameObject == null || string.IsNullOrEmpty(activeSceneName) || IsMenuScene(activeSceneName))
+            {
+                return false;
+            }
+
             try
             {
-                return IsCurrentGameplayScene(renderer.gameObject.scene, sceneName);
+                UnityEngine.SceneManagement.Scene rendererScene = renderer.gameObject.scene;
+                if (IsCurrentGameplayScene(rendererScene, activeSceneName))
+                {
+                    return true;
+                }
+
+                if (!rendererScene.IsValid() || !GameplayScenePolicy.IsDontDestroyOnLoadScene(rendererScene.name))
+                {
+                    return false;
+                }
+
+                return GameplayScenePolicy.IsPooledDontDestroyOnLoadPath(CleanUnityPath(GetObjectPath(renderer.gameObject)));
             }
             catch
             {

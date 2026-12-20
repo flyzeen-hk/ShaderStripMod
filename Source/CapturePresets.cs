@@ -145,6 +145,7 @@ namespace ShaderStripMod
             CapturePreset preset = new CapturePreset();
             preset.Name = name;
             preset.IsolationEnabled = gameplayIsolationEnabled;
+            preset.SemanticFlags = semanticCaptureFlags;
             preset.RuleLines.AddRange(BuildPreserveRuleLines(false));
             if (preset.RuleLines.Count > CapturePresetProfile.MaxRulesPerPreset)
             {
@@ -227,12 +228,15 @@ namespace ShaderStripMod
 
             if (gameplayIsolationEnabled != preset.IsolationEnabled)
             {
-                SetGameplayIsolationEnabled(preset.IsolationEnabled);
+                SetGameplayIsolationEnabled(preset.IsolationEnabled, preset.IsolationEnabled ? CapturePresetMode.SelectedObjects : CapturePresetMode.FullScene, false);
             }
 
             captureMode = preset.IsolationEnabled ? CapturePresetMode.SelectedObjects : CapturePresetMode.FullScene;
+            semanticCaptureFlags = preset.SemanticFlags;
             heroLayer = -1;
             visibleMask = 0;
+            ClearSemanticCaches();
+            SaveExportSettings();
             pendingDeleteCapturePreset = "";
             lastCapturePresetMessage = FormatCapturePresetText("Preset applied: {name} ({rules} rules, isolation {isolation}). Preserve rules were backed up: {backup}.", preset.Name, preset.RuleLines.Count, preset.IsolationEnabled, backup);
             Log("ShaderStripMod applied capture preset " + preset.Name + ": rules=" + preset.RuleLines.Count + ", isolation=" + preset.IsolationEnabled + ", backup=" + backup + ".");
@@ -271,8 +275,9 @@ namespace ShaderStripMod
 
         private void SetCapturePresetMode(CapturePresetMode mode)
         {
-            CapturePresetState state = CapturePresetPolicy.Evaluate(mode);
-            if (GetActiveCapturePresetMode() == state.Mode && captureMode == state.Mode)
+            SemanticCaptureFlags nextFlags;
+            CapturePresetState state = CapturePresetPolicy.ApplyModeSelection(mode, semanticCaptureFlags, out nextFlags);
+            if (GetActiveCapturePresetMode() == state.Mode && captureMode == state.Mode && semanticCaptureFlags.Equals(nextFlags))
             {
                 lastCapturePresetMessage = "";
                 return;
@@ -280,16 +285,19 @@ namespace ShaderStripMod
 
             if (gameplayIsolationEnabled != state.IsolationEnabled)
             {
-                SetGameplayIsolationEnabled(state.IsolationEnabled);
+                SetGameplayIsolationEnabled(state.IsolationEnabled, state.Mode, false);
             }
 
+            semanticCaptureFlags = nextFlags;
             captureMode = state.Mode;
             heroLayer = -1;
             visibleMask = 0;
+            ClearSemanticCaches();
+            SaveExportSettings();
             pendingDeleteCapturePreset = "";
             lastCapturePresetMessage = "";
-            RefreshAfterPreserveManagerChange();
-            Log("ShaderStripMod capture mode = " + state.Mode + ", isolation=" + state.IsolationEnabled + ", rulesSuspended=" + state.SuspendPreserveRules + ", attacks=" + state.ShowAttacks + ".");
+            RefreshAfterPreserveManagerChange(false);
+            Log("ShaderStripMod capture mode = " + state.Mode + ", isolation=" + state.IsolationEnabled + ", rulesSuspended=" + state.SuspendPreserveRules + ", attacks=" + state.ShowAttacks + ", semantic=" + semanticCaptureFlags.HasAnyActive + ".");
         }
 
         private string FormatCapturePresetText(string template, string name, int rules, bool isolation, string backup)
@@ -297,7 +305,7 @@ namespace ShaderStripMod
             return UiText(template)
                 .Replace("{name}", name ?? "")
                 .Replace("{rules}", rules.ToString())
-                .Replace("{isolation}", UiText(isolation ? "On" : "Off"))
+                .Replace("{isolation}", UiText(isolation ? "On" : "Off").TrimEnd('.'))
                 .Replace("{backup}", backup ?? "");
         }
 
@@ -305,7 +313,7 @@ namespace ShaderStripMod
         {
             return UiText("Capture mode: {mode}. Gameplay isolation: {isolation}.")
                 .Replace("{mode}", UiText(CapturePresetPolicy.GetEnglishName(GetActiveCapturePresetMode())))
-                .Replace("{isolation}", UiText(gameplayIsolationEnabled ? "On" : "Off"));
+                .Replace("{isolation}", UiText(gameplayIsolationEnabled ? "On" : "Off").TrimEnd('.'));
         }
 
         private string BuildCaptureModeHint()
@@ -330,13 +338,15 @@ namespace ShaderStripMod
             DrawCapturePresetModeButtons(ref y, width, GetActiveCapturePresetMode());
             DrawBackgroundSettingsLabel(ref y, width, BuildCaptureModeStatusText());
             DrawBackgroundSettingsLabel(ref y, width, BuildCaptureModeHint());
+            DrawSemanticCaptureToggles(ref y, width);
+            DrawTransparentPngSection(ref y, width);
 
             UiSectionLabel(ref y, width, "Saved capture presets");
             DrawBackgroundSettingsLabel(ref y, width, "A preset stores the current preserve rules and the gameplay isolation flag. Saved masks, images and media are not included.");
             bool savePreset;
             if (width < 240f)
             {
-                capturePresetNameInput = GUI.TextField(new Rect(0f, y, width, 26f), capturePresetNameInput, CapturePresetPolicy.MaxNameLength);
+                capturePresetNameInput = BrowserTextField(new Rect(0f, y, width, 26f), capturePresetNameInput, CapturePresetPolicy.MaxNameLength);
                 y += 32f;
                 savePreset = UiButton(new Rect(0f, y, width, 26f), "Save preset");
                 y += 34f;
@@ -345,7 +355,7 @@ namespace ShaderStripMod
             {
                 float saveWidth = Mathf.Clamp(width * 0.24f, 96f, 150f);
                 float fieldWidth = Mathf.Max(1f, width - saveWidth - 6f);
-                capturePresetNameInput = GUI.TextField(new Rect(0f, y, fieldWidth, 26f), capturePresetNameInput, CapturePresetPolicy.MaxNameLength);
+                capturePresetNameInput = BrowserTextField(new Rect(0f, y, fieldWidth, 26f), capturePresetNameInput, CapturePresetPolicy.MaxNameLength);
                 savePreset = UiButton(new Rect(fieldWidth + 6f, y, saveWidth, 26f), "Save preset");
                 y += 34f;
             }
@@ -414,6 +424,67 @@ namespace ShaderStripMod
             }
 
             y += rows * 34f;
+        }
+
+        private void DrawSemanticCaptureToggles(ref float y, float width)
+        {
+            UiSectionLabel(ref y, width, "Quick semantic filters");
+            DrawBackgroundSettingsLabel(ref y, width, "Toggle scene groups without editing preserve rules. Changes apply immediately.");
+            int columns = Mathf.Clamp(Mathf.FloorToInt((width + 6f) / 140f), 1, 2);
+            float buttonWidth = Mathf.Max(1f, (width - 6f * (columns - 1)) / columns);
+            SemanticCaptureFlags next = semanticCaptureFlags;
+            bool changed = false;
+
+            string[] labels = new string[]
+            {
+                "Enemies & Bosses",
+                "NPCs",
+                "Terrain",
+                "Game HUD",
+                "Hide Blur / Vignette"
+            };
+            bool[] values = new bool[]
+            {
+                semanticCaptureFlags.ShowEnemiesAndBosses,
+                semanticCaptureFlags.ShowNpcs,
+                semanticCaptureFlags.ShowTerrain,
+                semanticCaptureFlags.ShowHud,
+                semanticCaptureFlags.HideBlurAndVignette
+            };
+
+            for (int i = 0; i < labels.Length; i++)
+            {
+                Rect rect = new Rect((i % columns) * (buttonWidth + 6f), y + (i / columns) * 32f, buttonWidth, 28f);
+                if (DrawModeButton(rect, labels[i], values[i]))
+                {
+                    switch (i)
+                    {
+                        case 0: next.ShowEnemiesAndBosses = !next.ShowEnemiesAndBosses; break;
+                        case 1: next.ShowNpcs = !next.ShowNpcs; break;
+                        case 2: next.ShowTerrain = !next.ShowTerrain; break;
+                        case 3: next.ShowHud = !next.ShowHud; break;
+                        case 4: next.HideBlurAndVignette = !next.HideBlurAndVignette; break;
+                    }
+                    changed = true;
+                }
+            }
+
+            int rows = (labels.Length + columns - 1) / columns;
+            y += rows * 32f + 4f;
+            bool prevEnabled = GUI.enabled;
+            GUI.enabled = prevEnabled && semanticCaptureFlags.HasAnyActive;
+            bool resetClicked = UiButton(new Rect(0f, y, Mathf.Min(220f, width), 26f), "Reset semantic filters");
+            GUI.enabled = prevEnabled;
+            y += 34f;
+
+            if (changed)
+            {
+                ApplySemanticCaptureFlags(next);
+            }
+            else if (resetClicked)
+            {
+                ResetSemanticCaptureFlags();
+            }
         }
 
         private int DrawCapturePresetButtonPair(ref float y, float width, string first, bool firstDanger, string second, bool secondDanger)

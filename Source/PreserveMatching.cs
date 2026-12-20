@@ -87,6 +87,21 @@ namespace ShaderStripMod
 
         private bool RendererIsPreserved(Renderer renderer)
         {
+            if (IsBlurOrVignetteSuppressedRenderer(renderer))
+            {
+                return false;
+            }
+
+            if (IsSemanticPreservedRenderer(renderer))
+            {
+                return true;
+            }
+
+            if (CaptureRulesSuspended)
+            {
+                return false;
+            }
+
             return HasActiveSpriteMask(renderer) || RendererHasPreservedRendererRule(renderer) || RendererHasPreservedPath(renderer) || RendererHasPreservedAsset(renderer);
         }
 
@@ -95,6 +110,21 @@ namespace ShaderStripMod
             if (renderer != null && IsProxyRenderer(renderer))
             {
                 return true;
+            }
+
+            if (renderer != null && IsBlurOrVignetteSuppressedRenderer(renderer))
+            {
+                return false;
+            }
+
+            if (renderer != null && IsSemanticPreservedRenderer(renderer))
+            {
+                return true;
+            }
+
+            if (CaptureRulesSuspended)
+            {
+                return false;
             }
 
             if (material == null)
@@ -591,6 +621,11 @@ namespace ShaderStripMod
                 }
 
                 Material[] materials = renderer.sharedMaterials;
+                if (materials == null || materials.Length == 0)
+                {
+                    continue;
+                }
+
                 bool changed = false;
                 for (int j = 0; j < materials.Length; j++)
                 {
@@ -600,12 +635,14 @@ namespace ShaderStripMod
                         continue;
                     }
 
-                    if (!strippedShaders.ContainsKey(material))
+                    Material strippedClone = GetOrCreateStrippedMaterialClone(material, basic);
+                    if (strippedClone == null)
                     {
-                        strippedShaders[material] = material.shader;
+                        continue;
                     }
 
-                    material.shader = basic;
+                    RecordStrippedMaterialBinding(renderer, j, material, strippedClone);
+                    materials[j] = strippedClone;
                     changed = true;
                 }
 
@@ -616,25 +653,128 @@ namespace ShaderStripMod
             }
         }
 
+        private Material GetOrCreateStrippedMaterialClone(Material original, Shader basic)
+        {
+            if (original == null || basic == null)
+            {
+                return null;
+            }
+
+            Material clone;
+            if (strippedMaterialClones.TryGetValue(original, out clone) && clone != null)
+            {
+                return clone;
+            }
+
+            Material created = null;
+            try
+            {
+                created = new Material(original);
+                created.name = original.name + " [ShaderStripMod Stripped]";
+                created.hideFlags = HideFlags.HideAndDontSave;
+                created.shader = basic;
+                strippedMaterialClones[original] = created;
+                strippedCloneMaterials.Add(created);
+                return created;
+            }
+            catch
+            {
+                if (created != null)
+                {
+                    UnityEngine.Object.Destroy(created);
+                }
+
+                return null;
+            }
+        }
+
+        private void RecordStrippedMaterialBinding(Renderer renderer, int slot, Material original, Material clone)
+        {
+            if (renderer == null || original == null || clone == null)
+            {
+                return;
+            }
+
+            List<StrippedMaterialSlotBinding> list;
+            if (!strippedMaterialBindings.TryGetValue(renderer, out list))
+            {
+                list = new List<StrippedMaterialSlotBinding>(1);
+                strippedMaterialBindings[renderer] = list;
+            }
+
+            global::ShaderStripMod.Runtime.OwnedBinding<Material> binding = new global::ShaderStripMod.Runtime.OwnedBinding<Material>(original, clone);
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i].Slot == slot)
+                {
+                    list[i] = new StrippedMaterialSlotBinding { Slot = slot, Binding = binding };
+                    return;
+                }
+            }
+
+            list.Add(new StrippedMaterialSlotBinding { Slot = slot, Binding = binding });
+        }
+
         private bool ShouldSkipMaterialDuringStrip(Renderer renderer, Material material, Shader basic)
         {
             return material == null ||
                 material.shader == basic ||
+                strippedCloneMaterials.Contains(material) ||
                 IsVisualOverrideOwnedMaterial(material) ||
                 ShouldPreserveMaterial(renderer, material);
         }
 
         private void RestoreShaders()
         {
-            foreach (KeyValuePair<Material, Shader> pair in strippedShaders)
+            foreach (KeyValuePair<Renderer, List<StrippedMaterialSlotBinding>> pair in strippedMaterialBindings)
             {
-                if (pair.Key != null)
+                Renderer renderer = pair.Key;
+                List<StrippedMaterialSlotBinding> bindings = pair.Value;
+                if (renderer == null || bindings == null || bindings.Count == 0)
                 {
-                    pair.Key.shader = pair.Value;
+                    continue;
+                }
+
+                Material[] current = renderer.sharedMaterials;
+                if (current == null || current.Length == 0)
+                {
+                    continue;
+                }
+
+                bool changed = false;
+                for (int i = 0; i < bindings.Count; i++)
+                {
+                    StrippedMaterialSlotBinding entry = bindings[i];
+                    if (entry.Slot < 0 || entry.Slot >= current.Length || entry.Binding == null)
+                    {
+                        continue;
+                    }
+
+                    Material original;
+                    if (entry.Binding.TryGetRestoreValue(current[entry.Slot], out original) && original != null)
+                    {
+                        current[entry.Slot] = original;
+                        changed = true;
+                    }
+                }
+
+                if (changed)
+                {
+                    renderer.sharedMaterials = current;
                 }
             }
 
-            strippedShaders.Clear();
+            strippedMaterialBindings.Clear();
+            foreach (Material clone in strippedMaterialClones.Values)
+            {
+                if (clone != null)
+                {
+                    UnityEngine.Object.Destroy(clone);
+                }
+            }
+
+            strippedMaterialClones.Clear();
+            strippedCloneMaterials.Clear();
         }
     }
 }

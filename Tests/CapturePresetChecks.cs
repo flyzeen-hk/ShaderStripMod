@@ -143,7 +143,7 @@ namespace ShaderStripMod
             writtenSecond.RuleLines.Add("path=Scene/B");
             writtenProfile.Upsert(writtenSecond);
             string text = CapturePresetCodec.Write(writtenProfile);
-            Check(text.Contains("formatVersion=1"), "Written profile declares format version 1");
+            Check(text.Contains("formatVersion=2"), "Written profile declares format version 2");
             Check(text.Contains("preset=Room A") && text.Contains("preset=Room B"), "Written profile contains both preset names");
             Check(text.Contains("isolation=Off"), "Written profile stores the isolation flag");
             CapturePresetProfile parsed = CapturePresetCodec.Parse(text);
@@ -178,7 +178,8 @@ namespace ShaderStripMod
             Check(duplicateText.Presets.Count == 1, "Duplicate preset blocks collapse into one");
             Check(duplicateText.Find("Same").RuleLines.Count == 1 && duplicateText.Find("Same").RuleLines[0] == "path=B", "Last duplicate preset block wins");
 
-            Check(CapturePresetCodec.Parse("formatVersion=2\npreset=Future\n") == null, "Newer format version is rejected");
+            Check(CapturePresetCodec.Parse("formatVersion=3\npreset=Future\n") == null, "Newer format version is rejected");
+            Check(CapturePresetCodec.Parse("formatVersion=1\npreset=Legacy\nisolation=On\n") != null, "Legacy v1 preset format still loads");
             Check(CapturePresetCodec.Parse("formatVersion=0\npreset=Past\n") == null, "Older format version is rejected");
             Check(CapturePresetCodec.Parse("formatVersion=abc\npreset=Broken\n") == null, "Malformed format version is rejected");
             Check(CapturePresetCodec.Parse("preset=No version\nrule=path=A\n") != null, "Missing format version is tolerated");
@@ -227,6 +228,37 @@ namespace ShaderStripMod
             Check(UiLocalization.Text("Preset applied: {name} ({rules} rules, isolation {isolation}). Preserve rules were backed up: {backup}.", "Russian").StartsWith("Пресет применён:"), "Preset applied message is localized");
             Check(UiLocalization.Text("Preserve rules are suspended by the current capture mode. They stay saved; switch to Selected objects to use them.", "Russian").StartsWith("Preserve-правила приостановлены"), "Suspended preserve status is localized");
             Check(UiLocalization.Text("Switch Capture mode to Selected objects to use your preserve rules again.", "Russian").StartsWith("Переключите режим захвата"), "Suspended preserve hint is localized");
+
+            CapturePreset semanticPreset = new CapturePreset
+            {
+                Name = "SemanticMix",
+                IsolationEnabled = true,
+                SemanticFlags = new SemanticCaptureFlags
+                {
+                    ShowEnemiesAndBosses = true,
+                    ShowNpcs = false,
+                    ShowTerrain = true,
+                    ShowHud = true,
+                    HideBlurAndVignette = true
+                }
+            };
+            semanticPreset.RuleLines.Add("path=Room/Prop");
+            CapturePresetProfile semanticProfile = new CapturePresetProfile();
+            semanticProfile.Upsert(semanticPreset);
+            CapturePresetProfile reparsedSemantic = CapturePresetCodec.Parse(CapturePresetCodec.Write(semanticProfile));
+            CapturePreset roundTrippedSemantic = reparsedSemantic != null ? reparsedSemantic.Find("SemanticMix") : null;
+            Check(roundTrippedSemantic != null &&
+                roundTrippedSemantic.SemanticFlags.ShowEnemiesAndBosses &&
+                !roundTrippedSemantic.SemanticFlags.ShowNpcs &&
+                roundTrippedSemantic.SemanticFlags.ShowTerrain &&
+                roundTrippedSemantic.SemanticFlags.ShowHud &&
+                roundTrippedSemantic.SemanticFlags.HideBlurAndVignette,
+                "Semantic capture flags round-trip through v2 preset files");
+
+            SemanticCaptureFlags clearedForHeroOnly;
+            CapturePresetPolicy.ApplyModeSelection(CapturePresetMode.HeroOnly, semanticPreset.SemanticFlags, out clearedForHeroOnly);
+            Check(!clearedForHeroOnly.HasAnyVisibilityExpansion && clearedForHeroOnly.HideBlurAndVignette, "HeroOnly clears visibility expansion flags while keeping HideBlurAndVignette");
+            Check(CapturePresetPolicy.ApplySemanticFlagChange(CapturePresetMode.FullScene, semanticPreset.SemanticFlags).Mode == CapturePresetMode.SelectedObjects, "Enabling semantic flags in FullScene activates SelectedObjects isolation");
         }
     }
 }

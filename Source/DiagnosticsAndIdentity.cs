@@ -255,8 +255,19 @@ namespace ShaderStripMod
 
         private string RemoveUnitySuffix(string name, string suffix)
         {
+            if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(suffix))
+            {
+                return name;
+            }
+
             int suffixIndex = name.IndexOf(suffix, System.StringComparison.Ordinal);
-            return suffixIndex >= 0 ? name.Substring(0, suffixIndex) : name;
+            while (suffixIndex >= 0)
+            {
+                name = name.Remove(suffixIndex, suffix.Length);
+                suffixIndex = name.IndexOf(suffix, System.StringComparison.Ordinal);
+            }
+
+            return name;
         }
 
         private string GetProjectileFamilyPath(string path)
